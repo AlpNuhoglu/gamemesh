@@ -22,6 +22,7 @@ import { CanvasView } from "./render/canvas";
 import { Hud } from "./render/hud";
 import { Screens } from "./render/screens";
 import { Board } from "./render/board";
+import { Cues } from "./render/cues";
 import { Overlay, push } from "./debug/overlay";
 
 const BOARD_ROWS = 5;
@@ -50,6 +51,7 @@ const boardEl = div("board", app, "aside");
 const hud = new Hud(top);
 const canvas = new CanvasView(canvasEl);
 const screens = new Screens(screenEl);
+const cues = new Cues(stage);
 const board = new Board(boardEl);
 const overlay = debug ? new Overlay(document.body) : null;
 
@@ -149,13 +151,14 @@ socket.onMessage = (m) => {
   const now = performance.now();
   const before = game.room.state;
   const ev = game.onMessage(m.data, now);
-  if (ev !== null) onGameEvent(game, ev, before);
+  if (ev !== null) onGameEvent(game, ev, before, now);
 };
 
-function onGameEvent(g: Game, ev: GameEvent, before: string | null): void {
+function onGameEvent(g: Game, ev: GameEvent, before: string | null, now: number): void {
   switch (ev.kind) {
     case "state":
       loop.setSendInterval(isActive(ev.to) && g.cfg !== null ? g.cfg.send_ms : 0);
+      if (isActive(ev.to) && (ev.from === "COUNTDOWN_1" || ev.from === "ROLE_SWAP")) halfStarts(g, now);
       break;
     case "match_end":
       loop.setSendInterval(0);
@@ -175,6 +178,7 @@ function onGameEvent(g: Game, ev: GameEvent, before: string | null): void {
 }
 
 screens.onPlayAgain = () => {
+  cues.clear();
   socket.leave();
   game = null;
   delete document.body.dataset["room"];
@@ -189,7 +193,19 @@ function roleSentence(g: Game): string {
   const s = cfg === null ? "" : `${cfg.trail_ms / 1000} s`;
   return g.room.myRole() === "HUNTER"
     ? `Catch the runner: you see it live, it sees only your trail, ${s} late.`
-    : `Escape the hunter: you see only where it was ${s} ago.`;
+    : `Run the moment it starts: the hunter comes at once, and you see only where it was ${s} ago.`;
+}
+
+/**
+ * halfStarts is the one cue at the start of a half. The runner sees the
+ * hunter's trail only trail_ms in, and by then a runner who waited is
+ * nearly caught, so RUN! stays up until the trail appears.
+ */
+function halfStarts(g: Game, now: number): void {
+  const role = g.room.myRole();
+  if (g.cfg === null) return;
+  if (role === "RUNNER") cues.show("RUN!", "the hunter is already coming", "go", role, now, g.cfg.trail_ms);
+  else if (role === "HUNTER") cues.show("CATCH!", "", "go", role, now, 1200);
 }
 
 function halfLine(g: Game, half: number): string {
@@ -312,6 +328,7 @@ function frame(now: number, dtMs: number): void {
     note: trouble ? "reconnecting…" : "",
   });
   updateScreens(g, now);
+  cues.update(now);
 
   // The rates are averages over a second; everything else in the overlay
   // is what it is now, refreshed a few times a second.

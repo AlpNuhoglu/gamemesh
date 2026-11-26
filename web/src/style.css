@@ -59,3 +59,22 @@ canvas { display: block; }
 .stick-knob { position: fixed; left: 0; top: 0; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, 0.45); pointer-events: none; }
 
 .debug { position: fixed; left: 8px; bottom: 8px; margin: 0; padding: 6px 8px; background: rgba(0, 0, 0, 0.75); font: 12px ui-monospace, monospace; color: #9fe870; pointer-events: none; z-index: 10; }
+
+/* The cue over the arena: a word, then gone. */
+.cue { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; z-index: 2; }
+.cue[hidden] { display: none; }
+.cue-word { font-size: 56px; font-weight: 900; letter-spacing: 0.06em; color: var(--fg); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6); }
+.cue[data-role="runner"] .cue-word { color: var(--runner); }
+.cue[data-role="hunter"] .cue-word { color: var(--hunter); }
+.cue-sub { font-size: 16px; color: var(--fg); margin-top: 4px; }
+.cue-sub[hidden] { display: none; }
+.cue.on { animation: cue-life var(--cue-ms, 1200ms) ease-out both; }
+@keyframes cue-life {
+  0% { opacity: 0; transform: scale(1.35); }
+  12% { opacity: 1; transform: scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cue.on { animation: none; }
+}
