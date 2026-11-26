@@ -53,11 +53,22 @@ const screens = new Screens(screenEl);
 const board = new Board(boardEl);
 const overlay = debug ? new Overlay(document.body) : null;
 
+// Wide screens put the board beside the arena and the arena fills the
+// stage. Upright ones (a phone) stack the top strip, the arena and the
+// board, and the arena takes the width or what height the other two leave,
+// so no space is left above it; the room left at the bottom is where the
+// thumb rests (the stick works anywhere on the page).
+const wide = window.matchMedia("(min-aspect-ratio: 5/4)");
+const BOARD_RESERVE_PX = 170;
 const fit = () => {
-  const side = Math.max(120, Math.floor(Math.min(stage.clientWidth, stage.clientHeight)) - 8);
-  canvas.resize(side);
+  const avail = wide.matches
+    ? Math.min(stage.clientWidth, stage.clientHeight)
+    : Math.min(app.clientWidth, app.clientHeight - top.offsetHeight - Math.min(boardEl.offsetHeight, BOARD_RESERVE_PX));
+  canvas.resize(Math.max(120, Math.floor(avail) - 8));
 };
-new ResizeObserver(fit).observe(stage);
+const ro = new ResizeObserver(fit);
+for (const e of [app, top, stage, boardEl]) ro.observe(e);
+wide.addEventListener("change", fit);
 fit();
 
 // ---- the network -------------------------------------------------------
@@ -240,7 +251,7 @@ function updateScreens(g: Game | null, now: number): void {
 
 const mouse = new MouseInput(document.documentElement);
 const keyboard = new KeyboardInput(window);
-const touch = new TouchInput(stage, () => Math.min(64, canvasEl.clientWidth * 0.15));
+const touch = new TouchInput(app, () => Math.min(64, canvasEl.clientWidth * 0.15));
 
 function readInput(view: View | null): { input: Input; version: number } {
   const version = mouse.version + keyboard.version + touch.version;

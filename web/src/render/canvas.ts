@@ -36,6 +36,7 @@ export class CanvasView {
   /** resize makes the canvas side CSS pixels square. */
   resize(side: number): void {
     const dpr = window.devicePixelRatio || 1;
+    if (side === this.side && this.el.width === Math.round(side * dpr)) return;
     this.side = side;
     this.el.style.width = this.el.style.height = `${side}px`;
     this.el.width = this.el.height = Math.round(side * dpr);
