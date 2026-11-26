@@ -30,6 +30,7 @@ canvas { display: block; }
 .screen.passive { pointer-events: none; background: transparent; align-items: start; }
 .screen-box { text-align: center; padding: 16px; max-width: 28em; }
 .screen h1 { font-size: 26px; margin: 0 0 8px; }
+.screen .reason { font-size: 17px; margin: 0 0 12px; }
 .screen .line { font-size: 17px; margin: 0 0 12px; }
 .screen .big { font-size: 64px; font-weight: 800; }
 .screen .sub { color: var(--muted); }

@@ -12,6 +12,7 @@ import { isActive } from "./net/protocol";
 import { GameSocket, type Timers, type WSCtor } from "./net/socket";
 import { Game, type GameEvent, type View } from "./game/game";
 import { Loop } from "./game/loop";
+import { decided, reason } from "./game/outcome";
 import { KeyboardInput } from "./input/keyboard";
 import { MouseInput } from "./input/mouse";
 import { TouchInput } from "./input/touch";
@@ -203,8 +204,8 @@ function showEnd(g: Game): void {
   else title = end.winner === g.me ? "You win" : "You lose";
   const delta = end.deltas[g.me] ?? 0;
   const points = end.ranked ? `${delta >= 0 ? "+" : ""}${delta} points` : "Unranked match: no points.";
-  const halves = [halfLine(g, 1), halfLine(g, 2)].filter((x) => x !== "").join(" ");
-  screens.end(title, points, halves);
+  // match_end names the winner; the two half_end messages say why.
+  screens.end(title, reason(decided(g.me, g.room.halves, end)), points);
 }
 
 function updateScreens(g: Game | null, now: number): void {

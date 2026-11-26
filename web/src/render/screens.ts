@@ -9,6 +9,7 @@ export type ScreenName = "looking" | "countdown" | "swap" | "grace" | "end" | "n
 export class Screens {
   private readonly box: HTMLDivElement;
   private readonly title: HTMLHeadingElement;
+  private readonly reason: HTMLParagraphElement;
   private readonly line: HTMLParagraphElement;
   private readonly big: HTMLDivElement;
   private readonly sub: HTMLParagraphElement;
@@ -20,6 +21,8 @@ export class Screens {
     this.box = document.createElement("div");
     this.box.className = "screen-box";
     this.title = document.createElement("h1");
+    this.reason = document.createElement("p");
+    this.reason.className = "reason";
     this.line = document.createElement("p");
     this.line.className = "line";
     this.big = document.createElement("div");
@@ -30,17 +33,18 @@ export class Screens {
     this.button.type = "button";
     this.button.textContent = "Play again";
     this.button.addEventListener("click", () => this.onPlayAgain());
-    this.box.append(this.title, this.line, this.big, this.sub, this.button);
+    this.box.append(this.title, this.reason, this.line, this.big, this.sub, this.button);
     root.append(this.box);
     this.hide();
   }
 
-  private show(name: ScreenName, title: string, line: string, big: string, sub: string, button: boolean): void {
+  private show(name: ScreenName, title: string, line: string, big: string, sub: string, button: boolean, reason = ""): void {
     this.current = name;
     this.root.dataset["screen"] = name;
     this.root.classList.toggle("passive", name === "grace");
     this.root.hidden = false;
     setText(this.title, title);
+    setText(this.reason, reason);
     setText(this.line, line);
     setText(this.big, big);
     setText(this.sub, sub);
@@ -65,8 +69,9 @@ export class Screens {
     this.show("grace", text, "", "", "", false);
   }
 
-  end(title: string, line: string, sub: string): void {
-    this.show("end", title, line, "", sub, true);
+  /** end: the result, how it was decided (one sentence), and the points. */
+  end(title: string, reason: string, points: string): void {
+    this.show("end", title, points, "", "", true, reason);
     this.button.focus();
   }
 
