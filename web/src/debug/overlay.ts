@@ -51,7 +51,7 @@ export class Overlay {
   }
 
   update(s: DebugStats): void {
-    this.pre.textContent = [
+    const text = [
       `state     ${s.state}`,
       `rtt       ${s.rtt === null ? "-" : `${s.rtt.toFixed(1)} ms`}`,
       `pos in/s  ${s.inPerSec.toFixed(1)}`,
@@ -61,5 +61,6 @@ export class Overlay {
       `R(t)      ${s.radius === null ? "-" : s.radius.toFixed(1)}`,
       `renewals  ${s.renewals}  requeues ${s.requeues}`,
     ].join("\n");
+    if (this.pre.textContent !== text) this.pre.textContent = text;
   }
 }

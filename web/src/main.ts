@@ -26,6 +26,7 @@ import { Overlay, push } from "./debug/overlay";
 
 const BOARD_ROWS = 5;
 const RENEWAL_CHECK_MS = 60_000;
+const OVERLAY_REFRESH_MS = 100;
 
 const debug = new URLSearchParams(location.search).get("debug") === "1";
 
@@ -256,6 +257,7 @@ function readInput(view: View | null): { input: Input; version: number } {
 let appliedVersion = -1;
 let lastDrawn: { x: number; y: number } | null = null;
 let statsAt = 0;
+let shownAt = 0;
 let lastIn = 0;
 let lastOut = 0;
 let inRate = 0;
@@ -300,6 +302,8 @@ function frame(now: number, dtMs: number): void {
   });
   updateScreens(g, now);
 
+  // The rates are averages over a second; everything else in the overlay
+  // is what it is now, refreshed a few times a second.
   if (overlay !== null && now - statsAt >= 1000) {
     const posIn = g?.posIn ?? 0;
     const posOut = g?.posOut ?? 0;
@@ -309,6 +313,9 @@ function frame(now: number, dtMs: number): void {
     lastIn = posIn;
     lastOut = posOut;
     statsAt = now;
+  }
+  if (overlay !== null && now - shownAt >= OVERLAY_REFRESH_MS) {
+    shownAt = now;
     overlay.update({
       rtt: socket.rtt,
       inPerSec: inRate,
