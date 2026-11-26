@@ -6,7 +6,8 @@
 // game: everything under game/ is handed the time.
 
 import { Api } from "./net/api";
-import { Identity, type KV } from "./net/identity";
+import { Identity } from "./net/identity";
+import { chooseStore } from "./net/storage";
 import { Matchmaker } from "./net/matchmaking";
 import { isActive } from "./net/protocol";
 import { GameSocket, type Timers, type WSCtor } from "./net/socket";
@@ -60,17 +61,9 @@ fit();
 
 // ---- the network -------------------------------------------------------
 
-function storage(): KV {
-  try {
-    const s = window.localStorage;
-    s.getItem("probe");
-    return s;
-  } catch {
-    // Blocked storage: an identity for this page only.
-    const m = new Map<string, string>();
-    return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
-  }
-}
+// ?guest=tab (local testing): this tab's own guest, in sessionStorage.
+const store = chooseStore(location.search, { local: () => window.localStorage, session: () => window.sessionStorage });
+document.body.dataset["store"] = store.kind;
 
 const timers: Timers = {
   setTimeout: (f, ms) => window.setTimeout(f, ms),
@@ -80,7 +73,7 @@ const timers: Timers = {
 };
 
 const api = new Api((input, init) => window.fetch(input, init));
-const identity = new Identity(api, storage());
+const identity = new Identity(api, store.store);
 const socket = new GameSocket({
   // The browser's WebSocket, seen through the part of it the socket uses.
   WebSocket: WebSocket as unknown as WSCtor,
