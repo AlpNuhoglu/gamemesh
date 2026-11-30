@@ -17,6 +17,31 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// The server's spawn points: the runner in the centre and the hunter at
+// x = -450 (internal/ghosttag DefaultConfig). The bench never assumes them;
+// the tests use them as the cases that matter.
+var (
+	runnerSpawn = [2]float64{0, 0}
+	hunterSpawn = [2]float64{-450, 0}
+)
+
+func TestGhostDir(t *testing.T) {
+	cases := []struct {
+		x0, y0, dx, dy float64
+	}{
+		{0, 0, 0, 1},    // from the centre: along +y
+		{-450, 0, 1, 0}, // towards the centre
+		{225, 0, -1, 0}, // the old runner spawn
+		{300, -400, -0.6, 0.8},
+	}
+	for _, c := range cases {
+		dx, dy := ghostDir(c.x0, c.y0)
+		if math.Abs(dx-c.dx) > 1e-12 || math.Abs(dy-c.dy) > 1e-12 {
+			t.Errorf("ghostDir(%g, %g) = (%g, %g), want (%g, %g)", c.x0, c.y0, dx, dy, c.dx, c.dy)
+		}
+	}
+}
+
 func TestGhostIndex(t *testing.T) {
 	const n = 550
 	cases := []struct {
@@ -26,19 +51,28 @@ func TestGhostIndex(t *testing.T) {
 		want   int
 		ok     bool
 	}{
-		{"spawn is message 0", 225, 0, 225, 0, 0, true},
-		{"grid point", 225, 137.5, 225, 0, 275, true},
-		{"last message", -225, 274.5, -225, 0, 549, true},
-		{"rounded on the wire, within 0.01", 225, 137.504, 225, 0, 275, true},
-		{"exactly 0.01 off is still the grid", 225, 137.49, 225, 0, 275, true},
-		{"spawn y not zero", 10, 3.25, 10, 0.75, 5, true},
-		{"y off the grid", 225, 137.52, 225, 0, 0, false},
-		{"y half way between", 225, 137.75, 225, 0, 0, false},
-		{"x moved", 224.98, 137.5, 225, 0, 0, false},
-		{"beyond the last index", 225, 275, 225, 0, 0, false},
-		{"behind the spawn", 225, -0.5, 225, 0, 0, false},
-		{"NaN y", 225, math.NaN(), 225, 0, 0, false},
-		{"NaN x", math.NaN(), 0, 225, 0, 0, false},
+		{"centre: spawn is message 0", 0, 0, 0, 0, 0, true},
+		{"centre: grid point", 0, 137.5, 0, 0, 275, true},
+		{"centre: last message", 0, 274.5, 0, 0, 549, true},
+		{"centre: rounded on the wire, within 0.01", 0, 137.504, 0, 0, 275, true},
+		{"centre: exactly 0.01 off is still the grid", 0, 137.49, 0, 0, 275, true},
+		{"centre: y off the grid", 0, 137.52, 0, 0, 0, false},
+		{"centre: y half way between", 0, 137.75, 0, 0, 0, false},
+		{"centre: x moved", -0.02, 137.5, 0, 0, 0, false},
+		{"centre: beyond the last index", 0, 275, 0, 0, 0, false},
+		{"centre: behind the spawn", 0, -0.5, 0, 0, 0, false},
+		{"hunter: spawn is message 0", -450, 0, -450, 0, 0, true},
+		{"hunter: grid point, towards the centre", -312.5, 0, -450, 0, 275, true},
+		{"hunter: last message", -175.5, 0, -450, 0, 549, true},
+		{"hunter: rounded on the wire", -312.496, 0.004, -450, 0, 275, true},
+		{"hunter: x off the grid", -312.48, 0, -450, 0, 0, false},
+		{"hunter: y moved", -312.5, 0.02, -450, 0, 0, false},
+		{"hunter: the +y path is not its path", -450, 137.5, -450, 0, 0, false},
+		{"hunter: behind the spawn", -450.5, 0, -450, 0, 0, false},
+		{"hunter: beyond the last index", -175, 0, -450, 0, 0, false},
+		{"off the axis", 300 - 0.6*137.5, -400 + 0.8*137.5, 300, -400, 275, true},
+		{"NaN y", 0, math.NaN(), 0, 0, 0, false},
+		{"NaN x", math.NaN(), 0, -450, 0, 0, false},
 	}
 	for _, c := range cases {
 		k, ok := ghostIndex(c.x, c.y, c.x0, c.y0, n)
@@ -46,38 +80,42 @@ func TestGhostIndex(t *testing.T) {
 			t.Errorf("%s: ghostIndex(%g, %g) = %d, %v; want %d, %v", c.name, c.x, c.y, k, ok, c.want, c.ok)
 		}
 	}
-	// Every message the sender can send maps back to itself.
-	for k := 0; k < n; k++ {
-		if got, ok := ghostIndex(-225, ghostY(0, k), -225, 0, n); !ok || got != k {
-			t.Fatalf("message %d maps to %d, %v", k, got, ok)
+	// Every message the sender can send maps back to itself, from either
+	// spawn point and from an old one.
+	for _, sp := range [][2]float64{runnerSpawn, hunterSpawn, {225, 0}, {-225, 0}} {
+		for k := 0; k < n; k++ {
+			x, y := ghostPoint(sp[0], sp[1], k)
+			if got, ok := ghostIndex(x, y, sp[0], sp[1], n); !ok || got != k {
+				t.Fatalf("spawn %v: message %d maps to %d, %v", sp, k, got, ok)
+			}
 		}
 	}
 }
 
 func TestGhostReceiverClipped(t *testing.T) {
 	const room, from = "room-g", "sender-g"
-	g := newGhostReceiver(room, from, 6, 1, 225, 0)
-	for k := 0; k < 4; k++ { // 0..3 sent, 4 and 5 not
+	g := newGhostReceiver(room, from, 6, 1, -450, 0) // the hunter's spawn: moves along +x
+	for k := 0; k < 4; k++ {                         // 0..3 sent, 4 and 5 not
 		g.sentAt[k].Store(int64(100 * (k + 1)))
 	}
 	pos := func(from string, x, y float64) gameData {
 		return gameData{T: "pos", From: from, X: x, Y: y}
 	}
-	g.record(room, pos(from, 225, 0), 130)     // 0: warm-up
-	g.record(room, pos(from, 225, 0.5), 250)   // 1: 50
-	g.record(room, pos(from, 225, 1.0), 310)   // 2: 10
-	g.record(room, pos(from, 225, 1.3), 999)   // off the grid: clipped
-	g.record(room, pos(from, 224.5, 1.5), 999) // x corrected: clipped
-	g.record(room, pos(from, 225, 2.0), 999)   // 4 was never sent: clipped
-	g.record(room, pos(from, 225, 3.0), 999)   // out of range: clipped
-	g.record(room, pos("someone", 225, 1.5), 999)
-	g.record("other-room", pos(from, 225, 1.5), 999)
-	missing, err := decodeGame([]byte(`{"t":"pos","from":"sender-g","x":225}`))
+	g.record(room, pos(from, -450, 0), 130)     // 0: warm-up
+	g.record(room, pos(from, -449.5, 0), 250)   // 1: 50
+	g.record(room, pos(from, -449, 0), 310)     // 2: 10
+	g.record(room, pos(from, -448.7, 0), 999)   // off the grid: clipped
+	g.record(room, pos(from, -448.5, 0.5), 999) // y corrected: clipped
+	g.record(room, pos(from, -448, 0), 999)     // 4 was never sent: clipped
+	g.record(room, pos(from, -447, 0), 999)     // out of range: clipped
+	g.record(room, pos("someone", -448.5, 0), 999)
+	g.record("other-room", pos(from, -448.5, 0), 999)
+	missing, err := decodeGame([]byte(`{"t":"pos","from":"sender-g","x":-450}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.record(room, missing, 999)             // no y: clipped, never index 0
-	g.record(room, pos(from, 225, 1.5), 420) // 3: 20
+	g.record(room, missing, 999)              // no y: clipped, never index 0
+	g.record(room, pos(from, -448.5, 0), 420) // 3: 20
 
 	if got := g.clippedCount(); got != 5 {
 		t.Errorf("clipped = %d, want 5", got)
@@ -122,21 +160,57 @@ func TestCheckGhostSchedule(t *testing.T) {
 }
 
 func TestCheckGhostArena(t *testing.T) {
-	// 891 messages end at y = 445: hypot(225, 445) = 498.65, inside 500 less
-	// the 1-unit margin; 892 end at 445.5, 499.09 from the centre.
-	if err := checkGhostArena(225, 0, -225, 0, 500, 891); err != nil {
-		t.Errorf("891: %v", err)
+	r, h := runnerSpawn, hunterSpawn
+	// The default run fits from either spawn point, the other player on
+	// theirs. Along +y, as the bench moved before, the hunter's path would
+	// end hypot(450, 274.5) = 527.1 from the centre.
+	if err := checkGhostArena(r[0], r[1], h[0], h[1], 500, 550); err != nil {
+		t.Errorf("runner, 550: %v", err)
 	}
-	if err := checkGhostArena(225, 0, -225, 0, 500, 892); err == nil {
-		t.Error("892: no error")
+	if err := checkGhostArena(h[0], h[1], r[0], r[1], 500, 550); err != nil {
+		t.Errorf("hunter, 550: %v", err)
 	}
-	// A path that passes the other player within capture distance.
-	if err := checkGhostArena(225, 0, 200, 100, 500, 550); err == nil || !strings.Contains(err.Error(), "capture") {
+	// From the centre the path may be 499 units long: 999 messages end at
+	// y = 499, 1000 at 499.5.
+	if err := checkGhostArena(r[0], r[1], h[0], h[1], 500, 999); err != nil {
+		t.Errorf("runner, 999: %v", err)
+	}
+	if err := checkGhostArena(r[0], r[1], h[0], h[1], 500, 1000); err == nil || !strings.Contains(err.Error(), "arena radius") {
+		t.Errorf("runner, 1000: %v", err)
+	}
+	// From the hunter's point the path heads for the runner standing in the
+	// centre: 828 messages end at x = -36.5, 829 at -36, within capture.
+	if err := checkGhostArena(h[0], h[1], r[0], r[1], 500, 828); err != nil {
+		t.Errorf("hunter, 828: %v", err)
+	}
+	if err := checkGhostArena(h[0], h[1], r[0], r[1], 500, 829); err == nil || !strings.Contains(err.Error(), "capture") {
+		t.Errorf("hunter, 829: %v", err)
+	}
+	// A path that passes the other player within capture distance on the
+	// way, not at its end.
+	if err := checkGhostArena(r[0], r[1], 20, 100, 500, 550); err == nil || !strings.Contains(err.Error(), "capture") {
 		t.Errorf("near the other player: %v", err)
 	}
 	// The same player off the end of the path is far enough.
-	if err := checkGhostArena(225, 0, 225, 400, 500, 550); err != nil {
+	if err := checkGhostArena(r[0], r[1], 0, 320, 500, 550); err != nil {
 		t.Errorf("beyond the end of the path: %v", err)
+	}
+	// A spawn the arena has already shrunk past is refused, although the
+	// path ends inside (at x = -350.5).
+	if err := checkGhostArena(h[0], h[1], r[0], r[1], 400, 200); err == nil || !strings.Contains(err.Error(), "arena radius") {
+		t.Errorf("spawn outside the radius: %v", err)
+	}
+}
+
+func TestCheckGhostPathLength(t *testing.T) {
+	if err := checkGhostPathLength(500, 550); err != nil {
+		t.Errorf("550: %v", err)
+	}
+	if err := checkGhostPathLength(500, 999); err != nil {
+		t.Errorf("999 (499 units): %v", err)
+	}
+	if err := checkGhostPathLength(500, 1000); err == nil || !strings.Contains(err.Error(), "arena radius") {
+		t.Errorf("1000 (499.5 units): %v", err)
 	}
 }
 
@@ -228,12 +302,20 @@ func TestGhostSenderMessages(t *testing.T) {
 	}
 	defer func() { _ = ws.Close() }()
 
-	p := &pair{room: "r1", sender: &player{conn: &wsConn{ws: ws}}}
-	p.ghost = newGhostReceiver("r1", "s", 3, 0, -225, 0)
-	runGhostSender(context.Background(), p, &config{samples: 3, interval: time.Millisecond}, mono())
-	if p.sent != 3 || p.sendErr != nil {
-		t.Fatalf("sent %d, err %v", p.sent, p.sendErr)
+	for _, sp := range [][2]float64{runnerSpawn, hunterSpawn} {
+		p := &pair{room: "r1", sender: &player{conn: &wsConn{ws: ws}}}
+		p.ghost = newGhostReceiver("r1", "s", 3, 0, sp[0], sp[1])
+		runGhostSender(context.Background(), p, &config{samples: 3, interval: time.Millisecond}, mono())
+		if p.sent != 3 || p.sendErr != nil {
+			t.Fatalf("spawn %v: sent %d, err %v", sp, p.sent, p.sendErr)
+		}
+		checkGhostSent(t, got, p, sp)
 	}
+}
+
+// checkGhostSent reads the three messages p's sender wrote from spawn sp.
+func checkGhostSent(t *testing.T, got chan []byte, p *pair, sp [2]float64) {
+	t.Helper()
 	for k := 0; k < 3; k++ {
 		var m struct {
 			Action string `json:"action"`
@@ -255,8 +337,9 @@ func TestGhostSenderMessages(t *testing.T) {
 		if m.Action != "relay" || m.Room != "r1" || m.Data.T != "pos" || m.Data.Seq == nil || *m.Data.Seq != k || m.Data.Cts == nil {
 			t.Errorf("message %d: %s", k, b)
 		}
-		if raw.Data["x"] != -225.0 || raw.Data["y"] != ghostY(0, k) || raw.Data["vx"] != 0.0 || raw.Data["vy"] != 0.0 {
-			t.Errorf("message %d position: %s", k, b)
+		x, y := ghostPoint(sp[0], sp[1], k)
+		if raw.Data["x"] != x || raw.Data["y"] != y || raw.Data["vx"] != 0.0 || raw.Data["vy"] != 0.0 {
+			t.Errorf("spawn %v, message %d position: %s", sp, k, b)
 		}
 		if p.ghost.sentAt[k].Load() == 0 {
 			t.Errorf("message %d: send time not stored", k)

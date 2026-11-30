@@ -6,10 +6,14 @@ package main
 // and broadcasts its own pos, keeping only the position (seq and cts are
 // dropped, x and y rounded to 0.01). A timestamp in the payload cannot
 // survive, so the position itself identifies the message: the sender moves
-// in a straight line from its spawn along +y, ghostStep units per message,
-// and keeps each message's send time here, keyed by index. The receiver
-// recovers the index from the y it is told and looks the send time up. Both
-// ends are in this process, so it is still one monotonic clock.
+// in a straight line from its spawn towards the centre of the arena (from
+// the centre itself, along +y), ghostStep units per message, and keeps each
+// message's send time here, keyed by index. The receiver recovers the index
+// from the position it is told and looks the send time up. Both ends are in
+// this process, so it is still one monotonic clock.
+//
+// The spawn points are the server's: the bench reads them from the snap
+// that starts the half, never from a constant of its own.
 //
 // The path must be the validated path as intended: a position that the
 // server corrected (clipped) maps to no index, is counted, and fails the
@@ -41,7 +45,7 @@ const (
 
 const (
 	// ghostStep is how far the sender moves per message, in arena units,
-	// along +y. At 40 ms that is 12.5 units/s, far under either role's top
+	// along its path (ghostDir). At 40 ms that is 12.5 units/s, far under either role's top
 	// speed (225 and 260), in a straight line, so the server never clips it.
 	ghostStep = 0.5
 	// ghostGridTol is how far a received coordinate may lie from the grid
@@ -60,11 +64,11 @@ const (
 	// and the first send.
 	ghostShrinkMargin = time.Second
 
-	// The server's defaults (internal/ghosttag DefaultConfig), used only to
-	// refuse impossible flags before any account is created. The run itself
-	// checks against the spawn points and radius the room reports.
-	ghostDefaultSpawn = 225.0 // hunter at (−225, 0), runner at (+225, 0)
-	ghostDefaultR0    = 500.0
+	// ghostDefaultR0 is the server's default arena radius (internal/ghosttag
+	// DefaultConfig), used only to refuse impossible flags before any
+	// account is created. The run itself checks against the spawn points
+	// and radius the room reports.
+	ghostDefaultR0 = 500.0
 	// ghostCaptureDistance is the capture radius (DCapture). The snap does
 	// not report it.
 	ghostCaptureDistance = 36.0
@@ -78,18 +82,37 @@ const (
 	stateActive = "HALF_1_ACTIVE"
 )
 
-// ghostY is the y of message k for a sender whose spawn y is y0.
-func ghostY(y0 float64, k int) float64 { return y0 + float64(k)*ghostStep }
+// ghostDir is the unit direction a sender spawned at (x0, y0) moves in:
+// towards the centre, so that a path no longer than the arena's radius
+// stays inside it from any spawn point; from the centre itself, along +y.
+func ghostDir(x0, y0 float64) (dx, dy float64) {
+	n := math.Hypot(x0, y0)
+	if n == 0 {
+		return 0, 1
+	}
+	return -x0 / n, -y0 / n
+}
 
-// ghostIndex recovers the message index from a received position: the
-// index whose grid point lies within ghostGridTol of (x, y) in both
-// coordinates and is in [0, n). ok is false for anything else, a NaN
-// included.
+// ghostPoint is the position of message k for a sender spawned at (x0, y0).
+func ghostPoint(x0, y0 float64, k int) (x, y float64) {
+	dx, dy := ghostDir(x0, y0)
+	d := float64(k) * ghostStep
+	return x0 + d*dx, y0 + d*dy
+}
+
+// ghostIndex recovers the message index from a received position, for a
+// sender spawned at (x0, y0): the index whose grid point lies within
+// ghostGridTol of (x, y) in both coordinates and is in [0, n). ok is false
+// for anything else, a NaN included.
 func ghostIndex(x, y, x0, y0 float64, n int) (k int, ok bool) {
-	f := math.Round((y - y0) / ghostStep)
+	dx, dy := ghostDir(x0, y0)
+	f := math.Round(((x-x0)*dx + (y-y0)*dy) / ghostStep)
 	// Written as !(… <= …) so that a NaN fails every test.
-	if !(math.Abs(x-x0) <= ghostGridTol) || !(math.Abs(y-(y0+f*ghostStep)) <= ghostGridTol) ||
-		!(f >= 0 && f < float64(n)) {
+	if !(f >= 0 && f < float64(n)) {
+		return 0, false
+	}
+	gx, gy := ghostPoint(x0, y0, int(f))
+	if !(math.Abs(x-gx) <= ghostGridTol) || !(math.Abs(y-gy) <= ghostGridTol) {
 		return 0, false
 	}
 	return int(f), true
@@ -108,27 +131,48 @@ func checkGhostSchedule(first time.Duration, samples int, interval time.Duration
 	return nil
 }
 
-// checkGhostArena refuses a path from (x0, y0) along +y for samples messages
-// that would leave an arena of the given radius, or come within capture
-// distance of the other player standing at (ox, oy).
+// checkGhostArena refuses the path of a sender spawned at (x0, y0) for
+// samples messages that would leave an arena of the given radius, or come
+// within capture distance of the other player standing at (ox, oy).
 func checkGhostArena(x0, y0, ox, oy, radius float64, samples int) error {
-	yEnd := ghostY(y0, samples-1)
-	if r := math.Hypot(x0, yEnd); !(r <= radius-ghostArenaMargin) {
-		return fmt.Errorf("-samples %d at %g units each ends at (%g, %g), %.1f from the centre; the arena radius is %g: lower -samples",
-			samples, ghostStep, x0, yEnd, r, radius)
+	xEnd, yEnd := ghostPoint(x0, y0, samples-1)
+	// The path is a segment: its points furthest from the centre are its ends.
+	for _, e := range [][2]float64{{x0, y0}, {xEnd, yEnd}} {
+		if r := math.Hypot(e[0], e[1]); !(r <= radius-ghostArenaMargin) {
+			return fmt.Errorf("-samples %d at %g units each from the spawn (%g, %g) reaches (%g, %g), %.1f from the centre; the arena radius is %g: lower -samples",
+				samples, ghostStep, x0, y0, e[0], e[1], r, radius)
+		}
 	}
-	// The closest point of the vertical segment to the other player.
-	cy := math.Max(y0, math.Min(yEnd, oy))
-	if d := math.Hypot(x0-ox, cy-oy); !(d > ghostCaptureDistance) {
+	// The closest point of the segment to the other player.
+	sx, sy := xEnd-x0, yEnd-y0
+	f := 0.0
+	if l2 := sx*sx + sy*sy; l2 > 0 {
+		f = math.Max(0, math.Min(1, ((ox-x0)*sx+(oy-y0)*sy)/l2))
+	}
+	if d := math.Hypot(x0+f*sx-ox, y0+f*sy-oy); !(d > ghostCaptureDistance) {
 		return fmt.Errorf("the sender's path passes %.1f from the other player, within capture distance (%g)", d, ghostCaptureDistance)
+	}
+	return nil
+}
+
+// checkGhostPathLength refuses, before the spawn points are known, a path
+// longer than an arena of the given radius less the margin. A sender moves
+// towards the centre, so a path no longer than that ends inside the arena
+// from any spawn point that is itself that far inside; the room's own spawn
+// points and radius are checked when the half starts (waitActive).
+func checkGhostPathLength(radius float64, samples int) error {
+	if l := float64(samples-1) * ghostStep; !(l <= radius-ghostArenaMargin) {
+		return fmt.Errorf("-samples %d at %g units each is a path of %g units; the arena radius is %g: lower -samples",
+			samples, ghostStep, l, radius)
 	}
 	return nil
 }
 
 // checkGhostFlags refuses, before any account is created, a ghosttag run
 // that is not local or whose schedule cannot fit the half. The arena check
-// here assumes the server's default spawn and radius; waitActive repeats it
-// against the room's own.
+// here knows no spawn point and assumes the server's default radius;
+// waitActive checks the path against the room's own spawn points and
+// radius.
 func checkGhostFlags(c *config) error {
 	for _, u := range []string{c.api, c.ws, c.metrics} {
 		if u != "" && !isLocalURL(u) {
@@ -140,7 +184,7 @@ func checkGhostFlags(c *config) error {
 	if err := checkGhostSchedule(leadIn+c.interval/2, c.samples, c.interval); err != nil {
 		return err
 	}
-	return checkGhostArena(ghostDefaultSpawn, 0, -ghostDefaultSpawn, 0, ghostDefaultR0, c.samples)
+	return checkGhostPathLength(ghostDefaultR0, c.samples)
 }
 
 // isBotRoom reports whether a MatchFound is a bot room for one of ours: a
@@ -256,7 +300,7 @@ func (g *ghostReceiver) clippedCount() int {
 	return g.clipped
 }
 
-// runGhostSender sends pos k at start + k*interval, at (x0, y0 + k*ghostStep),
+// runGhostSender sends pos k at start + k*interval, at ghostPoint(x0, y0, k),
 // on runSender's absolute schedule. The send time is stored under k before
 // the write.
 func runGhostSender(ctx context.Context, p *pair, cfg *config, start time.Duration) {
@@ -275,10 +319,11 @@ func runGhostSender(ctx context.Context, p *pair, cfg *config, start time.Durati
 		buf = strconv.AppendInt(buf, int64(k), 10)
 		buf = append(buf, `,"cts":`...)
 		buf = strconv.AppendInt(buf, t.Milliseconds(), 10)
+		x, y := ghostPoint(g.x0, g.y0, k)
 		buf = append(buf, `,"x":`...)
-		buf = strconv.AppendFloat(buf, g.x0, 'f', -1, 64)
+		buf = strconv.AppendFloat(buf, x, 'f', -1, 64)
 		buf = append(buf, `,"y":`...)
-		buf = strconv.AppendFloat(buf, ghostY(g.y0, k), 'f', -1, 64)
+		buf = strconv.AppendFloat(buf, y, 'f', -1, 64)
 		buf = append(buf, `,"vx":0,"vy":0}}`...)
 		if err := ws.WriteMessage(websocket.TextMessage, buf); err != nil {
 			p.sendErr = err
