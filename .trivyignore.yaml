@@ -213,16 +213,86 @@ vulnerabilities:
       xml2 extension, which this database does not create (pgcrypto is the
       only one). No query of the services uses an XML function.
     expired_at: 2026-12-05
-  # Grafana 12.4.15 (phase 2, G5; finding #94): 12.4.14's exceptions for
-  # go-jose (CVE-2026-116587) and x/net (CVE-2026-78661) went with the upgrade
-  # (the scan of 12.4.15 no longer reports them); the two Tempo ones remain.
+  # Six more libxml2 findings in the same image (nightly scan red since
+  # 2026-11-27, when Trivy's database got them). Alpine 3.24 now has
+  # 2.13.9-r5, which fixes all six, but no official image carries it. Checked
+  # on 2026-11-29 with CI's Trivy (0.70.0): the pinned build, the newest
+  # 16.16-alpine (sha256:f2f98726, its packages installed on 2026-11-18) and
+  # 16.16-alpine3.23 all report them, and the Debian build (16.16) fails on
+  # zstd instead. Accepted by the owner on 2026-11-29, each for the reason in
+  # its statement: one does not apply, three are in functions PostgreSQL does
+  # not call, two are reachable by whoever can run SQL. Same package scope
+  # and the same expiry as CVE-2026-86144 above, so libxml2 is looked at once,
+  # and the entries stop matching the day the image carries another libxml2.
+  # What the six share: reaching libxml2 in this database takes a SQL
+  # statement that uses the xml type or an XML function. The services run
+  # none (no such call in cmd/, internal/, pkg/, migrations/, scripts/ or
+  # tests/), pgcrypto is the only extension, and the Service is ClusterIP.
+  - id: CVE-2026-11979
+    purls: ["pkg:apk/alpine/libxml2@2.13.9-r2"]
+    statement: >-
+      Not affected: the flaw is in the shell mode of the xmlcatalog
+      command-line tool, and the image has no xmlcatalog (no file of that
+      name anywhere in it; xsltproc is its only XML tool).
+    expired_at: 2026-12-05
+  - id: CVE-2026-86139
+    purls: ["pkg:apk/alpine/libxml2@2.13.9-r2"]
+    statement: >-
+      The flaw is in xmlURIEscapeStr. Neither the postgres binary nor
+      pgxml.so imports it; libxslt.so does, and it is loaded only by the xml2
+      extension, which this database does not create. Callers inside libxml2
+      itself were not traced: for those, this rests on the services running
+      no XML function.
+    expired_at: 2026-12-05
+  - id: CVE-2026-86140
+    purls: ["pkg:apk/alpine/libxml2@2.13.9-r2"]
+    statement: >-
+      The flaw is in xmlSnprintfElements, which builds the message of a DTD
+      validation error. Nothing here validates: the postgres binary and
+      pgxml.so import no xmlValid* function, and PostgreSQL 16.16 parses with
+      XML_PARSE_NOENT, XML_PARSE_DTDATTR and XML_PARSE_NOBLANKS only (xml.c),
+      never XML_PARSE_DTDVALID.
+    expired_at: 2026-12-05
+  - id: CVE-2026-86142
+    purls: ["pkg:apk/alpine/libxml2@2.13.9-r2"]
+    statement: >-
+      The flaw is in xmlXPtrEval, which XInclude processing calls. Neither
+      the postgres binary nor pgxml.so imports xmlXPtrEval or any xmlXInclude
+      function; libxslt.so does, and it is loaded only by the xml2 extension,
+      which this database does not create.
+    expired_at: 2026-12-05
+  - id: CVE-2026-86138
+    purls: ["pkg:apk/alpine/libxml2@2.13.9-r2"]
+    statement: >-
+      ACCEPTED RISK, reachable by SQL. xmlDictAddQString belongs to the
+      parser's name dictionary, which every parse uses, and the postgres
+      binary parses (xmlCtxtReadDoc, xmlCtxtReadMemory) when a statement uses
+      the xml type. Whether a document can trigger the overflow there was
+      not established. No service runs such a statement, so it takes
+      arbitrary SQL: the database password, or a SQL injection in a service.
+    expired_at: 2026-12-05
+  - id: CVE-2026-86143
+    purls: ["pkg:apk/alpine/libxml2@2.13.9-r2"]
+    statement: >-
+      ACCEPTED RISK, reachable by SQL. The flaw is in libxml2's output
+      buffers, which the postgres binary uses to serialize XML
+      (xmlSaveToBuffer, xmlSaveDoc, xmlNodeDump, xmlNewTextWriterMemory).
+      Whether a negative length can be reached there was not established. No
+      service runs a statement that produces XML, so, as for CVE-2026-86138,
+      it takes arbitrary SQL.
+    expired_at: 2026-12-05
+  # Grafana 12.4.16 (phase 2, G5; finding #94). Each patch release took some
+  # exceptions with it: 12.4.15 those for go-jose (CVE-2026-116587) and x/net
+  # (CVE-2026-78661), 12.4.16 the two for CVE-2026-97054 in the Go standard
+  # library, one of them an accepted risk reachable from the internet. A scan
+  # of 12.4.16 does not report that one at any severity; for 12.4.15 (Go
+  # 1.26.10) it still does. The two Tempo ones remain: both are still
+  # reported for 12.4.16.
   # 12.4 is 12.x's last minor, supported until 2027-05-24; 13.3.0 had 39
   # findings, mostly in bundled plugins. Short expiry: Grafana publishes a
   # patch release about every two weeks, and Dependabot proposes it.
-  # 2026-11-21, three days before they expired: 12.4.15 is still the newest
-  # 12.4 release and both are still reported for it. Their reason still holds
-  # (datasources.yaml provisions Prometheus only), so both are renewed once,
-  # to 2026-12-05.
+  # Renewed once on 2026-11-21, to 2026-12-05; their reason still holds
+  # (datasources.yaml provisions Prometheus only).
   - id: CVE-2026-21728
     paths: ["usr/share/grafana/bin/grafana"]
     statement: >-
@@ -236,31 +306,6 @@ vulnerabilities:
       Tempo's status config endpoint, compiled into Grafana for its Tempo data
       source. There is none, and Grafana serves no Tempo endpoint.
     expired_at: 2026-12-05
-  # CVE-2026-97054 in Grafana (Go 1.26.10; fixed in 1.26.11). An HTTP/1 server
-  # that limits a request body with MaxBytesReader can crash when the limit is
-  # exceeded. There is no 12.4 release built with the fix yet (12.4.15 is the
-  # newest; checked 2026-11-21). Accepted by the owner on 2026-11-21 as a risk,
-  # not as unreachable: see the first entry. Short expiry, as for the Tempo
-  # ones: until Grafana's next patch release.
-  - id: CVE-2026-97054
-    paths: ["usr/share/grafana/bin/grafana"]
-    statement: >-
-      ACCEPTED RISK, reachable. The affected code is linked into this binary
-      (go tool nm: net/http.(*maxBytesReader).Read), and Grafana is reachable
-      from the internet through the status page's routed paths
-      (status.gamemesh.app, monitoring/status.yaml). Whether one of those
-      paths can trigger the race was not established. The effect is a crash
-      of the Grafana process, which Kubernetes restarts: the status page and
-      the dashboards are gone for the restart; no data is exposed or changed.
-      The page's Ingress limits each client to 10 requests a second.
-    expired_at: 2026-12-05
-  - id: CVE-2026-97054
-    paths: ["usr/share/grafana/bin/grafana-server", "usr/share/grafana/bin/grafana-cli"]
-    statement: >-
-      Not affected: these two are small launchers built with the same Go, and
-      contain no net/http code at all (go tool nm finds no net/http symbol in
-      either; the grafana binary beside them has 2354).
-    expired_at: 2026-12-05
   # Prometheus 3.16.0 (phase 2, G4). The finding came along from 3.15.1: it
   # is built with x/net 0.61.0, and the fix is in 0.62.0.
   - id: CVE-2026-78661
@@ -273,9 +318,12 @@ vulnerabilities:
       on 3.15.1 and was not run again on 3.16.0. Expires after the next minor
       release, due about 2026-12-16.
     expired_at: 2026-12-16
-  # CVE-2026-97054 in Prometheus (Go 1.27.3; fixed in 1.27.4), the same flaw
-  # as in Grafana above. v3.16.0 is the newest release (checked 2026-11-21).
-  # Accepted by the owner on 2026-11-21 as a risk, not as unreachable.
+  # CVE-2026-97054 in Prometheus (Go 1.27.3; fixed in 1.27.4). An HTTP/1
+  # server that limits a request body with MaxBytesReader can crash when the
+  # limit is exceeded. v3.16.0 is the newest release (checked 2026-11-29).
+  # Accepted by the owner on 2026-11-21 as a risk, not as unreachable. On
+  # 2026-11-29 Trivy's database rates it MEDIUM, below what CI scans for, so
+  # this entry matches nothing at the moment; the binary is unchanged.
   - id: CVE-2026-97054
     paths: ["usr/bin/prometheus", "usr/bin/promtool"]
     statement: >-
