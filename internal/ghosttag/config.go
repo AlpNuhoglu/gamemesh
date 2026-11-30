@@ -213,7 +213,7 @@ func DefaultConfig() Config {
 		// The owner's choice from the tuning simulation, with the spawn
 		// points above and BotLeadMax.
 		BotHunterReaction: 350 * time.Millisecond,
-		BotLeadMax:        time.Second,
+		BotLeadMax:        500 * time.Millisecond,
 		BotPinOffset:      40,
 
 		DrawTolerance: 1e-3,

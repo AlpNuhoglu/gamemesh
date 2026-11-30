@@ -50,6 +50,7 @@ func TestDefaultSpawnAndBotTuning(t *testing.T) {
 	assert.Equal(t, 0.0, c.RunnerSpawnX)
 	assert.Equal(t, -450.0, c.HunterSpawnX)
 	assert.Equal(t, 350*time.Millisecond, c.BotHunterReaction)
+	assert.Equal(t, 500*time.Millisecond, c.BotLeadMax)
 }
 
 // TestConfigValidateRejects: α outside (0, 1), RMin outside (0, R0] and the

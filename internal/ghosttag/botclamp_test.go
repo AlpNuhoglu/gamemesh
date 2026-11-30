@@ -37,7 +37,7 @@ func gapsName(g []time.Duration) string {
 	for _, d := range g {
 		parts = append(parts, fmt.Sprint(d.Milliseconds()))
 	}
-	return strings.Join(parts, "/") + " ms"
+	return strings.Join(parts, "-") + " ms"
 }
 
 // botClamps plays a whole bot match with cfg, its ticks offset from the
@@ -110,15 +110,17 @@ func span(a, b int) []int {
 
 // botClampPhases are the start offsets (ms) at which TestBotClampScan found
 // the bot runner clamped, in the second half, before it planned with
-// botPlanRadius: with the runner spawning in the centre, no reaction delay
-// and a lead of 1 s.
+// botPlanRadius: with the runner spawning in the centre and the bot hunter
+// reacting at once with a lead of 1 s (span(93, 127) of the wall case), and
+// with the defaults (the still case is the same; the other offsets of the
+// wall case).
 var botClampPhases = []struct {
 	gaps    []time.Duration
 	play    humanPlay
 	offsets []int
 }{
 	{[]time.Duration{ms(25), ms(55)}, humanStill, append(span(15, 39), span(95, 119)...)},
-	{[]time.Duration{ms(25), ms(55)}, humanWall, span(93, 127)},
+	{[]time.Duration{ms(25), ms(55)}, humanWall, append(span(93, 127), 11, 15, 26, 31, 70, 91, 150)},
 }
 
 // TestBotMatchHasNoClampAtAnyPhase plays the start offsets at which the bot
