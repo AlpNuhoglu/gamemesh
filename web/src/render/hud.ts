@@ -14,6 +14,11 @@ function set(e: HTMLElement, text: string): void {
   if (e.textContent !== text) e.textContent = text;
 }
 
+// Only on a change, so nothing is touched every frame.
+function setClass(e: HTMLElement, cls: string): void {
+  if (e.className !== cls) e.className = cls;
+}
+
 export interface HudState {
   role: Role | "";
   remainingMs: number | null;
@@ -22,10 +27,14 @@ export interface HudState {
   done: number;
   opponent: string;
   note: string;
+  /** The last seconds of a half: the clock is marked. */
+  urgent: boolean;
 }
 
 export class Hud {
   private readonly badge: HTMLSpanElement;
+  private readonly badgeMark: HTMLSpanElement;
+  private readonly badgeText: HTMLSpanElement;
   private readonly clock: HTMLSpanElement;
   private readonly halves: HTMLSpanElement[];
   private readonly vs: HTMLSpanElement;
@@ -33,22 +42,26 @@ export class Hud {
 
   constructor(root: HTMLElement) {
     this.badge = el("span", "badge", root);
+    this.badgeMark = el("span", "mark", this.badge);
+    this.badgeText = el("span", "", this.badge);
     this.clock = el("span", "clock", root);
     const h = el("span", "halves", root);
     this.halves = [el("span", "half", h), el("span", "half", h)];
     this.vs = el("span", "vs", root);
     this.note = el("span", "note", root);
-    this.update({ role: "", remainingMs: null, half: 1, done: 0, opponent: "", note: "" });
+    this.update({ role: "", remainingMs: null, half: 1, done: 0, opponent: "", note: "", urgent: false });
   }
 
   update(s: HudState): void {
-    set(this.badge, s.role === "" ? "GHOST TAG" : s.role);
-    this.badge.className = `badge ${s.role.toLowerCase()}`;
+    set(this.badgeText, s.role === "" ? "GHOST TAG" : s.role);
+    setClass(this.badge, `badge ${s.role.toLowerCase()}`);
+    setClass(this.badgeMark, `mark ${s.role.toLowerCase()}`);
     set(this.clock, s.remainingMs === null ? "--:--" : clock(s.remainingMs));
+    setClass(this.clock, s.urgent ? "clock urgent" : "clock");
     this.halves.forEach((e, i) => {
       // ● for a half played or being played, ○ for one to come.
       set(e, i + 1 <= Math.max(s.half, s.done) ? "●" : "○");
-      e.className = i + 1 === s.half && s.done < s.half ? "half current" : "half";
+      setClass(e, i + 1 <= s.done ? "half done" : i + 1 === s.half ? "half current" : "half");
     });
     set(this.vs, s.opponent === "" ? "" : `vs ${s.opponent}`);
     set(this.note, s.note);

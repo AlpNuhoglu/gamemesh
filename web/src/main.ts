@@ -6,25 +6,30 @@
 // game: everything under game/ is handed the time.
 
 import { Api } from "./net/api";
-import { Identity, type KV } from "./net/identity";
+import { Identity } from "./net/identity";
+import { chooseStore } from "./net/storage";
 import { Matchmaker } from "./net/matchmaking";
 import { isActive } from "./net/protocol";
 import { GameSocket, type Timers, type WSCtor } from "./net/socket";
 import { Game, type GameEvent, type View } from "./game/game";
 import { Loop } from "./game/loop";
+import { decided, reason } from "./game/outcome";
 import { KeyboardInput } from "./input/keyboard";
 import { MouseInput } from "./input/mouse";
 import { TouchInput } from "./input/touch";
 import { NO_INPUT, type Input } from "./input/input";
-import { CanvasView } from "./render/canvas";
+import { CanvasView, LAST_SECONDS_MS } from "./render/canvas";
 import { Hud } from "./render/hud";
 import { Screens } from "./render/screens";
 import { Board } from "./render/board";
+import { Cues } from "./render/cues";
 import { Overlay, push } from "./debug/overlay";
 
 const BOARD_ROWS = 5;
 const RENEWAL_CHECK_MS = 60_000;
+const OVERLAY_REFRESH_MS = 100;
 
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const debug = new URLSearchParams(location.search).get("debug") === "1";
 
 // ---- the page ----------------------------------------------------------
@@ -47,29 +52,33 @@ const boardEl = div("board", app, "aside");
 const hud = new Hud(top);
 const canvas = new CanvasView(canvasEl);
 const screens = new Screens(screenEl);
+const cues = new Cues(stage);
 const board = new Board(boardEl);
 const overlay = debug ? new Overlay(document.body) : null;
 
+// Wide screens put the board beside the arena and the arena fills the
+// stage. Upright ones (a phone) stack the top strip, the arena and the
+// board, and the arena takes the width or what height the other two leave,
+// so no space is left above it; the room left at the bottom is where the
+// thumb rests (the stick works anywhere on the page).
+const wide = window.matchMedia("(min-aspect-ratio: 5/4)");
+const BOARD_RESERVE_PX = 170;
 const fit = () => {
-  const side = Math.max(120, Math.floor(Math.min(stage.clientWidth, stage.clientHeight)) - 8);
-  canvas.resize(side);
+  const avail = wide.matches
+    ? Math.min(stage.clientWidth, stage.clientHeight)
+    : Math.min(app.clientWidth, app.clientHeight - top.offsetHeight - Math.min(boardEl.offsetHeight, BOARD_RESERVE_PX));
+  canvas.resize(Math.max(120, Math.floor(avail) - 8));
 };
-new ResizeObserver(fit).observe(stage);
+const ro = new ResizeObserver(fit);
+for (const e of [app, top, stage, boardEl]) ro.observe(e);
+wide.addEventListener("change", fit);
 fit();
 
 // ---- the network -------------------------------------------------------
 
-function storage(): KV {
-  try {
-    const s = window.localStorage;
-    s.getItem("probe");
-    return s;
-  } catch {
-    // Blocked storage: an identity for this page only.
-    const m = new Map<string, string>();
-    return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
-  }
-}
+// ?guest=tab (local testing): this tab's own guest, in sessionStorage.
+const store = chooseStore(location.search, { local: () => window.localStorage, session: () => window.sessionStorage });
+document.body.dataset["store"] = store.kind;
 
 const timers: Timers = {
   setTimeout: (f, ms) => window.setTimeout(f, ms),
@@ -79,7 +88,7 @@ const timers: Timers = {
 };
 
 const api = new Api((input, init) => window.fetch(input, init));
-const identity = new Identity(api, storage());
+const identity = new Identity(api, store.store);
 const socket = new GameSocket({
   // The browser's WebSocket, seen through the part of it the socket uses.
   WebSocket: WebSocket as unknown as WSCtor,
@@ -143,13 +152,14 @@ socket.onMessage = (m) => {
   const now = performance.now();
   const before = game.room.state;
   const ev = game.onMessage(m.data, now);
-  if (ev !== null) onGameEvent(game, ev, before);
+  if (ev !== null) onGameEvent(game, ev, before, now);
 };
 
-function onGameEvent(g: Game, ev: GameEvent, before: string | null): void {
+function onGameEvent(g: Game, ev: GameEvent, before: string | null, now: number): void {
   switch (ev.kind) {
     case "state":
       loop.setSendInterval(isActive(ev.to) && g.cfg !== null ? g.cfg.send_ms : 0);
+      if (isActive(ev.to) && (ev.from === "COUNTDOWN_1" || ev.from === "ROLE_SWAP")) halfStarts(g, now);
       break;
     case "match_end":
       loop.setSendInterval(0);
@@ -165,10 +175,15 @@ function onGameEvent(g: Game, ev: GameEvent, before: string | null): void {
       showEnd(g);
       refreshBoardSoon();
       break;
+    case "half_end":
+      halfEnds(g, now);
+      break;
   }
 }
 
 screens.onPlayAgain = () => {
+  cues.clear();
+  canvas.clearEffects();
   socket.leave();
   game = null;
   delete document.body.dataset["room"];
@@ -183,28 +198,56 @@ function roleSentence(g: Game): string {
   const s = cfg === null ? "" : `${cfg.trail_ms / 1000} s`;
   return g.room.myRole() === "HUNTER"
     ? `Catch the runner: you see it live, it sees only your trail, ${s} late.`
-    : `Escape the hunter: you see only where it was ${s} ago.`;
+    : `Run the moment it starts: the hunter comes at once, and you see only where it was ${s} ago.`;
 }
 
+/**
+ * halfStarts is the one cue at the start of a half. The runner sees the
+ * hunter's trail only trail_ms in, and by then a runner who waited is
+ * nearly caught, so RUN! stays up until the trail appears.
+ */
+function halfStarts(g: Game, now: number): void {
+  const role = g.room.myRole();
+  if (g.cfg === null) return;
+  if (role === "RUNNER") cues.show("RUN!", "the hunter is already coming", "go", role, now, g.cfg.trail_ms);
+  else if (role === "HUNTER") cues.show("CATCH!", "", "go", role, now, 1200);
+}
+
+/** halfEnds marks a capture where it happened: a burst on the runner. */
+function halfEnds(g: Game, now: number): void {
+  const h = g.room.halves[g.room.halves.length - 1];
+  const v = g.view(now);
+  if (h === undefined || v === null || h.reason !== "CAPTURE") return;
+  // As RUNNER the hunter is never shown, not even now: the burst is on
+  // the runner, who is drawn where the game put it.
+  const runnerAt = g.room.myRole() === "RUNNER" ? v.me : v.opponent;
+  if (runnerAt !== null) canvas.burst(runnerAt, "hunter", now);
+}
+
+/** halfLine is what a half came to, for the role swap screen. */
 function halfLine(g: Game, half: number): string {
   const h = g.room.halves.find((x) => x.half === half);
   if (h === undefined) return "";
-  const who = h.hunter === g.me ? "You hunted" : "You ran";
-  const how = h.reason === "CAPTURE" ? `caught in ${(h.dur_ms / 1000).toFixed(1)} s` : "no catch";
-  return `Half ${half}: ${who}, ${how}.`;
+  const t = `${(h.dur_ms / 1000).toFixed(1)} s`;
+  if (h.reason === "CAPTURE") return h.hunter === g.me ? `Caught! You got them in ${t}` : `Caught! They got you in ${t}`;
+  return h.hunter === g.me ? "Time! They got away" : "Time! You got away";
 }
 
 function showEnd(g: Game): void {
   const end = g.room.end;
   if (end === null) return;
   let title: string;
+  let result: "win" | "lose" | "even" = "even";
   if (end.is_draw) title = "Draw";
   else if (end.winner === "") title = "No result";
-  else title = end.winner === g.me ? "You win" : "You lose";
+  else {
+    result = end.winner === g.me ? "win" : "lose";
+    title = result === "win" ? "You win" : "You lose";
+  }
   const delta = end.deltas[g.me] ?? 0;
   const points = end.ranked ? `${delta >= 0 ? "+" : ""}${delta} points` : "Unranked match: no points.";
-  const halves = [halfLine(g, 1), halfLine(g, 2)].filter((x) => x !== "").join(" ");
-  screens.end(title, points, halves);
+  // match_end names the winner; the two half_end messages say why.
+  screens.end(title, reason(decided(g.me, g.room.halves, end)), points, result);
 }
 
 function updateScreens(g: Game | null, now: number): void {
@@ -245,7 +288,7 @@ function updateScreens(g: Game | null, now: number): void {
 
 const mouse = new MouseInput(document.documentElement);
 const keyboard = new KeyboardInput(window);
-const touch = new TouchInput(stage, () => Math.min(64, canvasEl.clientWidth * 0.15));
+const touch = new TouchInput(app, () => Math.min(64, canvasEl.clientWidth * 0.15));
 
 function readInput(view: View | null): { input: Input; version: number } {
   const version = mouse.version + keyboard.version + touch.version;
@@ -259,9 +302,21 @@ function readInput(view: View | null): { input: Input; version: number } {
   return { input: NO_INPUT, version };
 }
 
+// The arena starts to shrink: said once per half, when it starts.
+let shrinkCued = "";
+function shrinkCue(g: Game, now: number): void {
+  const cfg = g.cfg;
+  if (cfg === null || cfg.t_shrink_ms <= 0) return;
+  const key = `${g.roomId}/${g.room.half()}`;
+  if (shrinkCued === key || g.room.halfElapsed(now) < cfg.t_half_ms - cfg.t_shrink_ms) return;
+  shrinkCued = key;
+  cues.show("The arena is shrinking", "", "warn", "", now, 1800);
+}
+
 let appliedVersion = -1;
 let lastDrawn: { x: number; y: number } | null = null;
 let statsAt = 0;
+let shownAt = 0;
 let lastIn = 0;
 let lastOut = 0;
 let inRate = 0;
@@ -283,7 +338,12 @@ function frame(now: number, dtMs: number): void {
     }
     view = g.view(now);
   }
-  canvas.draw(view);
+  const st = g?.room.state ?? null;
+  const active = g !== null && isActive(st);
+  const remainingMs = g !== null && st !== null && st !== "WAITING" ? g.room.remaining(now) : null;
+  const lastSeconds = active && remainingMs !== null && remainingMs <= LAST_SECONDS_MS;
+  canvas.draw(view, now, { remainingMs: active ? remainingMs : null, reduced: reducedMotion.matches });
+  if (g !== null && active) shrinkCue(g, now);
 
   if (overlay !== null && view !== null) {
     const o = view.opponent ?? (view.trail[0] !== undefined ? view.trail[0] : null);
@@ -293,19 +353,22 @@ function frame(now: number, dtMs: number): void {
     }
   }
 
-  const st = g?.room.state ?? null;
   document.body.dataset["state"] = st ?? "NONE";
   document.body.dataset["role"] = g?.room.myRole() ?? "";
   hud.update({
     role: g?.room.myRole() ?? "",
-    remainingMs: g !== null && st !== null && st !== "WAITING" ? g.room.remaining(now) : null,
+    remainingMs,
     half: g?.room.half() ?? 1,
     done: g?.room.halves.length ?? 0,
     opponent: g?.room.opponent()?.name ?? "",
     note: trouble ? "reconnecting…" : "",
+    urgent: lastSeconds,
   });
   updateScreens(g, now);
+  cues.update(now);
 
+  // The rates are averages over a second; everything else in the overlay
+  // is what it is now, refreshed a few times a second.
   if (overlay !== null && now - statsAt >= 1000) {
     const posIn = g?.posIn ?? 0;
     const posOut = g?.posOut ?? 0;
@@ -315,6 +378,9 @@ function frame(now: number, dtMs: number): void {
     lastIn = posIn;
     lastOut = posOut;
     statsAt = now;
+  }
+  if (overlay !== null && now - shownAt >= OVERLAY_REFRESH_MS) {
+    shownAt = now;
     overlay.update({
       rtt: socket.rtt,
       inPerSec: inRate,
