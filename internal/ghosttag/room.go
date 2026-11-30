@@ -296,7 +296,7 @@ func (r *room) stepBot(now time.Time) {
 	opp := r.opponent(b)
 	var target vec
 	if b.role == roleRunner {
-		spawn := vec{-r.cfg.SpawnDistance, 0} // where every hunter starts
+		spawn := spawnPoint(r.cfg, roleHunter) // where every hunter starts
 		target = r.botRunner.next(b.mot, now, radius, delayedSight(&opp.hist, now, r.cfg.BotSightDelay, spawn))
 	} else {
 		pos, vel := liveView(&opp.hist)
@@ -388,21 +388,32 @@ func (r *room) enterCountdown(now time.Time) {
 }
 
 // placeAtSpawn is the half-start reset of section 1.2: both players on
-// their symmetric spawn points, heading for the centre, with no previous
-// motion, a full slack budget and empty rings. With seed, the spawn point is written into the
-// ring as the half's first validated position, so a player who never sends
-// a packet is still somewhere the capture check can find.
+// their role's spawn point (RunnerSpawnX, HunterSpawnX), each facing the
+// other, with no previous motion, a full slack budget and empty rings.
+// With seed, the spawn point is written into the ring as the half's first
+// validated position, so a player who never sends a packet is still
+// somewhere the capture check can find.
 func (r *room) placeAtSpawn(at time.Time, seed bool) {
+	runner, hunter := spawnPoint(r.cfg, roleRunner), spawnPoint(r.cfg, roleHunter)
 	for _, p := range r.players {
-		p.mot = motion{pos: vec{r.cfg.SpawnDistance, 0}, theta: math.Pi, slack: r.cfg.SlackMax}
+		self, other := runner, hunter
 		if p.role == roleHunter {
-			p.mot = motion{pos: vec{-r.cfg.SpawnDistance, 0}, theta: 0, slack: r.cfg.SlackMax}
+			self, other = hunter, runner
 		}
+		p.mot = motion{pos: self, theta: math.Atan2(other.Y-self.Y, other.X-self.X), slack: r.cfg.SlackMax}
 		p.hist.reset()
 		if seed {
 			p.hist.push(sample{ts: at, p: p.mot.pos})
 		}
 	}
+}
+
+// spawnPoint is where a player of the given role starts a half.
+func spawnPoint(c *Config, ro role) vec {
+	if ro == roleHunter {
+		return vec{c.HunterSpawnX, 0}
+	}
+	return vec{c.RunnerSpawnX, 0}
 }
 
 // startHalfOrGrace ends a countdown or role swap. If a player is gone the

@@ -3,6 +3,7 @@ package ghosttag
 import (
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -97,9 +98,13 @@ type Config struct {
 	// interval and should equal the client's (40 ms) for the bot to be
 	// neither faster nor slower than a human.
 	Tick time.Duration
-	// SpawnDistance is how far from the centre each player spawns: the
-	// hunter at (−SpawnDistance, 0), the runner at (+SpawnDistance, 0).
-	SpawnDistance float64
+	// RunnerSpawnX and HunterSpawnX are where the runner and the hunter
+	// start every half, on the x axis: (RunnerSpawnX, 0) and
+	// (HunterSpawnX, 0). Each starts facing the other. By default the
+	// runner starts in the centre and the hunter 450 units away; from
+	// (+225, 0), with 275 units of room behind it, a runner against the bot
+	// hunter was caught about 3 s in whatever it did.
+	RunnerSpawnX, HunterSpawnX float64
 	// RingSize is the number of validated positions kept per player. It must
 	// cover the capture window and the bot's sight delay at the fastest rate
 	// a client can send (the gateway allows bursts above 25 Hz), not only at
@@ -186,8 +191,9 @@ func DefaultConfig() Config {
 		PressureInterval:    200 * time.Millisecond,
 		ClampInterval:       400 * time.Millisecond,
 
-		Tick:          40 * time.Millisecond,
-		SpawnDistance: 225, // the snap example of section 6
+		Tick:         40 * time.Millisecond,
+		RunnerSpawnX: 0,
+		HunterSpawnX: -450,
 		// 2.5 s at the gateway's sustained 60 msg/s is 150 positions; at
 		// 25 Hz this is 6.4 s.
 		RingSize:       160,
@@ -247,10 +253,12 @@ func (c Config) Validate() error {
 	check(c.PressureInterval > 0, "PressureInterval must be > 0, got %v", c.PressureInterval)
 	check(c.ClampInterval >= 0, "ClampInterval must be >= 0, got %v", c.ClampInterval)
 	check(c.Tick > 0, "Tick must be > 0, got %v", c.Tick)
-	// Both spawn points inside the arena, and not already within capture
-	// distance of each other.
-	check(c.SpawnDistance > 0 && c.SpawnDistance < c.R0, "need 0 < SpawnDistance < R0, got %v", c.SpawnDistance)
-	check(2*c.SpawnDistance > c.DCapture, "the spawn points are within DCapture of each other")
+	// Both spawn points inside the arena as it starts, and not already
+	// within capture distance of each other.
+	check(math.Abs(c.RunnerSpawnX) < c.R0, "RunnerSpawnX must lie inside the arena (|x| < R0), got %v", c.RunnerSpawnX)
+	check(math.Abs(c.HunterSpawnX) < c.R0, "HunterSpawnX must lie inside the arena (|x| < R0), got %v", c.HunterSpawnX)
+	check(math.Abs(c.RunnerSpawnX-c.HunterSpawnX) > c.DCapture,
+		"the spawn points %v and %v are within DCapture (%v) of each other", c.RunnerSpawnX, c.HunterSpawnX, c.DCapture)
 	check(c.RingSize >= 2, "RingSize must be >= 2, got %d", c.RingSize)
 	// At one position per tick (the bot, a client at the nominal rate) the
 	// ring must reach back past what the bot runner looks at.

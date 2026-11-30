@@ -146,6 +146,29 @@ func TestDelayedSightCannotLookCloser(t *testing.T) {
 	assert.Equal(t, vec{-225, 0}, early(0), "before the trail begins the hunter is at its spawn")
 }
 
+// TestBotRunnerFleesTheHunterSpawnAtFirst: until its delayed sight reaches
+// back into the half, the bot runner flees the hunter's spawn point from
+// Config. The points are chosen so that fleeing anything else (its own
+// spawn, the centre) would take it towards the hunter.
+func TestBotRunnerFleesTheHunterSpawnAtFirst(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.RunnerSpawnX, cfg.HunterSpawnX = -100, -300
+	h, now := botMatch(t, cfg)
+	for i := 0; h.r.state != stateHalf2; i++ {
+		now = now.Add(cfg.Tick)
+		h.r.tick(now)
+		require.Less(t, i, 2000, "half 2 did not start")
+	}
+	bot := h.r.bot
+	require.Equal(t, roleRunner, bot.role)
+	require.Equal(t, vec{-100, 0}, bot.hist.at(0).p, "half 2 began with the bot on the runner's spawn")
+	for i := 0; i < 25; i++ { // 1 s, well inside the 2 s sight delay
+		now = now.Add(cfg.Tick)
+		h.r.tick(now)
+	}
+	assert.Greater(t, bot.mot.pos.X, -100+200.0, "1 s away from the hunter at (-300, 0)")
+}
+
 // TestBotRunnerFleesAndAvoidsTheWall: away from the hunter it last saw,
 // and along the wall rather than into it.
 func TestBotRunnerFleesAndAvoidsTheWall(t *testing.T) {
