@@ -1,57 +1,143 @@
-/* Plain and legible: system font, a handful of colours. */
+/* One palette and one type scale for the arena, the top strip, the
+   screens and the board. The canvas reads the same tokens (render/theme.ts).
+
+   The two roles differ in colour (orange and sky blue, which stay apart
+   for the common kinds of colour blindness) and always in shape as well:
+   the hunter is a diamond, the runner a circle, everywhere they appear. */
 :root {
   --bg: #0b0f1a;
-  --fg: #e6e9f2;
-  --muted: #8a94b0;
-  --hunter: #ff6b4a;
-  --runner: #4ad8ff;
-  --chip: #2a3350;
+  --surface: #121a2c;
+  --surface-2: #1a2440;
+  --line: #2c3a5e;
+  --fg: #e8ecf6;
+  --muted: #8f99b5;
+  --accent: #c3cdff;
+  --accent-ink: #10152a;
+  --hunter: #ff9440;
+  --hunter-ink: #2a1400;
+  --runner: #43c6ff;
+  --runner-ink: #022331;
+  --warn: #ffd166;
+
+  --fs-xs: 12px;
+  --fs-s: 14px;
+  --fs-m: 17px;
+  --fs-l: 22px;
+  --fs-xl: 30px;
+  --fs-xxl: 64px;
+
+  --radius: 10px;
 }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif; }
-body { overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
 
-#app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+/* Upright (a phone): the top strip, the arena right under it, the board
+   under the arena; what is left is at the bottom, under the thumb. */
+#app { height: 100%; height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
 
-.top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center; padding: 8px 16px; font-size: 18px; }
-.badge { padding: 2px 10px; border-radius: 4px; background: var(--chip); font-weight: 700; letter-spacing: 0.05em; }
-.badge.hunter { background: var(--hunter); color: #1a0a05; }
-.badge.runner { background: var(--runner); color: #031a20; }
-.clock { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 3.5em; text-align: center; }
-.halves .half { margin: 0 2px; color: var(--muted); }
-.halves .half.current { color: var(--fg); }
-.vs { color: var(--muted); font-size: 14px; }
-.note { color: #ffd166; font-size: 14px; }
+/* ---- role marks: a diamond for the hunter, a circle for the runner ---- */
+.mark { display: inline-block; width: 0.62em; height: 0.62em; margin-right: 0.4em; vertical-align: 0.04em; background: currentColor; }
+.mark.hunter { transform: rotate(45deg) scale(0.92); border-radius: 1px; }
+.mark.runner { border-radius: 50%; }
+.mark:not(.hunter):not(.runner) { display: none; }
 
+/* ---- the top strip ---- */
+.top { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: center; padding: 8px 16px; font-size: var(--fs-m); }
+.badge { display: inline-flex; align-items: center; padding: 3px 12px; border-radius: 6px; background: var(--surface-2); font-weight: 800; letter-spacing: 0.06em; font-size: var(--fs-s); }
+.badge.hunter { background: var(--hunter); color: var(--hunter-ink); }
+.badge.runner { background: var(--runner); color: var(--runner-ink); }
+.clock { font-variant-numeric: tabular-nums; font-weight: 800; font-size: var(--fs-l); min-width: 3.3em; text-align: center; transition: color 0.2s; }
+.clock.urgent { color: var(--warn); animation: tick 1s ease-out infinite; }
+@keyframes tick {
+  0% { transform: scale(1.22); }
+  35% { transform: scale(1); }
+}
+.halves .half { margin: 0 2px; color: var(--line); }
+.halves .half.done, .halves .half.current { color: var(--fg); }
+.vs { color: var(--muted); font-size: var(--fs-s); }
+.note { color: var(--warn); font-size: var(--fs-s); }
+
+/* ---- the stage and its screens ---- */
 .stage { position: relative; display: grid; place-items: center; min-height: 0; min-width: 0; overflow: hidden; }
 canvas { display: block; }
 
-.screen { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(11, 15, 26, 0.72); }
+.screen { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(11, 15, 26, 0.62); z-index: 1; }
 .screen[hidden] { display: none; }
 .screen.passive { pointer-events: none; background: transparent; align-items: start; }
-.screen-box { text-align: center; padding: 16px; max-width: 28em; }
-.screen h1 { font-size: 26px; margin: 0 0 8px; }
-.screen .line { font-size: 17px; margin: 0 0 12px; }
-.screen .big { font-size: 64px; font-weight: 800; }
-.screen .sub { color: var(--muted); }
-.screen button { font: inherit; font-size: 20px; padding: 10px 28px; border-radius: 6px; border: 0; background: var(--runner); color: #031a20; font-weight: 700; cursor: pointer; }
+.screen-box { text-align: center; padding: 20px 22px; margin: 12px; max-width: 26em; background: rgba(18, 26, 44, 0.92); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); }
+.screen.passive .screen-box { padding: 8px 14px; }
+.screen-box.enter { animation: enter 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+@keyframes enter {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+.screen .kicker { font-size: var(--fs-s); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--warn); margin: 0 0 6px; }
+.screen h1 { font-size: var(--fs-xl); line-height: 1.15; margin: 0 0 8px; }
+.screen h1 .role { white-space: nowrap; }
+.screen h1 .role.hunter { color: var(--hunter); }
+.screen h1 .role.runner { color: var(--runner); }
+.screen[data-screen="end"] h1 { font-size: 40px; }
+.screen[data-screen="end"][data-result="win"] h1 { color: var(--accent); }
+.screen[data-screen="end"][data-result="lose"] h1 { color: var(--muted); }
+.screen .reason { font-size: var(--fs-m); line-height: 1.4; margin: 0 0 12px; }
+.screen .line { font-size: var(--fs-m); line-height: 1.4; margin: 0 0 12px; }
+.screen[data-screen="end"] .line { color: var(--muted); font-size: var(--fs-s); }
+.screen .big { font-size: var(--fs-xxl); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.screen[data-role="HUNTER"] .big { color: var(--hunter); }
+.screen[data-role="RUNNER"] .big { color: var(--runner); }
+.screen .sub { color: var(--muted); font-size: var(--fs-s); margin: 8px 0 0; }
+.screen button { font: inherit; font-size: var(--fs-l); padding: 12px 32px; margin-top: 6px; border-radius: 8px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 800; cursor: pointer; }
+.screen button:hover { filter: brightness(1.08); }
+.screen button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
 .screen [hidden] { display: none; }
 
-.board { padding: 8px 16px 12px; font-size: 14px; width: 100%; max-width: 360px; justify-self: center; box-sizing: border-box; }
-.board h2 { font-size: 13px; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; font-weight: 600; }
+/* The cue over the arena: a word, then gone. */
+.cue { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; z-index: 2; }
+.cue[hidden] { display: none; }
+.cue-word { font-size: 56px; font-weight: 900; letter-spacing: 0.06em; color: var(--fg); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55); }
+.cue[data-role="runner"] .cue-word { color: var(--runner); }
+.cue[data-role="hunter"] .cue-word { color: var(--hunter); }
+.cue[data-kind="warn"] .cue-word { color: var(--warn); font-size: var(--fs-l); letter-spacing: 0.1em; text-transform: uppercase; }
+.cue[data-kind="warn"] { place-content: start center; padding-top: 18%; }
+.cue-sub { font-size: var(--fs-m); font-weight: 600; color: var(--fg); margin-top: 2px; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55); }
+.cue-sub[hidden] { display: none; }
+.cue.on { animation: cue-life var(--cue-ms, 1200ms) ease-out both; }
+@keyframes cue-life {
+  0% { opacity: 0; transform: scale(1.35); }
+  10% { opacity: 1; transform: scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ---- the board ---- */
+.board { padding: 8px 16px 12px; font-size: var(--fs-s); width: 100%; max-width: 360px; justify-self: center; align-self: start; box-sizing: border-box; }
+.board h2 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 6px; font-weight: 700; }
 .board ol { list-style: none; padding: 0; margin: 0; }
-.board li { display: flex; justify-content: space-between; gap: 12px; }
-.board li.me { color: var(--runner); }
+.board li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 8px; border-radius: 6px; }
+.board li:nth-child(odd) { background: var(--surface); }
+.board li .score { font-variant-numeric: tabular-nums; font-weight: 700; }
+.board li.me { background: var(--surface-2); color: var(--accent); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
 .board .empty { color: var(--muted); margin: 0; }
 .board [hidden] { display: none; }
 
 /* Wide screens: the board beside the arena. */
 @media (min-aspect-ratio: 5/4) {
   #app { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+  .stage { grid-row: 2; }
   .top { grid-column: 1 / -1; }
   .board { grid-row: 2; grid-column: 2; align-self: start; width: 220px; }
 }
 
-.stick-base { position: fixed; left: 0; top: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); pointer-events: none; box-sizing: border-box; }
-.stick-knob { position: fixed; left: 0; top: 0; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, 0.45); pointer-events: none; }
+.stick-base { position: fixed; left: 0; top: 0; border-radius: 50%; border: 2px solid rgba(232, 236, 246, 0.35); background: rgba(232, 236, 246, 0.05); pointer-events: none; box-sizing: border-box; }
+.stick-knob { position: fixed; left: 0; top: 0; width: 44px; height: 44px; border-radius: 50%; background: rgba(232, 236, 246, 0.5); pointer-events: none; }
 
-.debug { position: fixed; left: 8px; bottom: 8px; margin: 0; padding: 6px 8px; background: rgba(0, 0, 0, 0.75); font: 12px ui-monospace, monospace; color: #9fe870; pointer-events: none; z-index: 10; }
+.debug { position: fixed; left: 8px; bottom: 8px; margin: 0; padding: 6px 8px; background: rgba(0, 0, 0, 0.75); font: var(--fs-xs) ui-monospace, monospace; color: #9fe870; pointer-events: none; z-index: 10; }
+
+/* Reduced motion: nothing moves that is not the game. Colours and words
+   stay; scaling, sliding and pulsing go. */
+@media (prefers-reduced-motion: reduce) {
+  .cue.on { animation: none; }
+  .clock.urgent { animation: none; }
+  .screen-box.enter { animation: none; }
+  .clock { transition: none; }
+}
