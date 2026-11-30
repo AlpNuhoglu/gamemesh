@@ -138,8 +138,9 @@ func TestBotMatchHasNoClampAtAnyPhase(t *testing.T) {
 	}
 }
 
-// longTests is the switch for the long measurements of this package, such
-// as the full bot clamp scan below: set GHOSTTAG_SIM=1.
+// longTests is the switch for the long measurements of this package, the
+// full bot clamp scan below and the tuning grid of tuning_test.go: set
+// GHOSTTAG_SIM=1.
 func longTests(t *testing.T) {
 	t.Helper()
 	if os.Getenv("GHOSTTAG_SIM") == "" {
