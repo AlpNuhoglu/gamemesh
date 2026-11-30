@@ -286,7 +286,9 @@ func (r *room) tick(now time.Time) {
 // stepBot moves the bot once: its brain picks a target from what it may
 // know, and the target goes through the same pipeline as a human packet.
 // The bot's ServerTs is the tick's time; it has no seq and no packet, so
-// the transport gets the zero arrival time.
+// the transport gets the zero arrival time. The bot runner plans against
+// the arena as it will be shortly (botPlanRadius); its step is validated
+// against R at now, as every step is.
 func (r *room) stepBot(now time.Time) {
 	b := r.bot
 	if b == nil {
@@ -297,7 +299,8 @@ func (r *room) stepBot(now time.Time) {
 	var target vec
 	if b.role == roleRunner {
 		spawn := spawnPoint(r.cfg, roleHunter) // where every hunter starts
-		target = r.botRunner.next(b.mot, now, radius, delayedSight(&opp.hist, now, r.cfg.BotSightDelay, spawn))
+		plan := botPlanRadius(r.cfg, r.elapsed(now))
+		target = r.botRunner.next(b.mot, now, plan, delayedSight(&opp.hist, now, r.cfg.BotSightDelay, spawn))
 	} else {
 		pos, vel := liveView(&opp.hist)
 		target = r.botHunter.next(b.mot, now, radius, pos, vel)

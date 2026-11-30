@@ -47,6 +47,26 @@ func botDt(c *Config, self motion, now time.Time) float64 {
 // face along the wall before it reaches it.
 func botTurnRadius(c *Config) float64 { return c.VRunner/c.OmegaMax + c.BotTurnBuffer }
 
+// botLookAhead is how far ahead the bot runner looks at the arena while it
+// shrinks: the time a quarter turn takes at OmegaMax (π/2ω_max, from
+// running straight at the wall to running along it), plus one tick for
+// the step after the one being planned. Planning against the radius of
+// now, a runner that came at the wall head on was still turning when the
+// arena shrank past it, and the pipeline had to pull it back in. It is
+// the idea the browser client applies to its own packets while the arena
+// shrinks (section 3.5): keep inside the radius it will be.
+func botLookAhead(c *Config) time.Duration {
+	return time.Duration(math.Pi/(2*c.OmegaMax)*float64(time.Second)) + c.Tick
+}
+
+// botPlanRadius is the arena radius the bot runner plans its step with at
+// elapsed active time into a half: R(t) botLookAhead later. Validation
+// still uses R(t) itself. Until botLookAhead before the shrink starts it is
+// R0, as R(t) is, so the bot runner moves exactly as without it.
+func botPlanRadius(c *Config, elapsed time.Duration) float64 {
+	return arenaRadius(c, elapsed+botLookAhead(c))
+}
+
 // botWallInward is how much inwards the bot runner bends while it turns
 // along the wall: the target direction is the tangent plus this much of the
 // inward normal, about 27 degrees off the wall.
