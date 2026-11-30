@@ -37,6 +37,7 @@ func fastConfig() Config {
 	c.BotSightDelay = 50 * time.Millisecond
 	c.BotReactionMin = 5 * time.Millisecond
 	c.BotReactionMax = 10 * time.Millisecond
+	c.BotHunterReaction = 10 * time.Millisecond // the ring holds 158 ms at this tick
 	c.SettleTimeout = 2 * time.Second
 	// Both spawn points inside RMin: a player who stands still on a spawn
 	// outside it is moved in by the shrink (keepInArena) on whatever tick

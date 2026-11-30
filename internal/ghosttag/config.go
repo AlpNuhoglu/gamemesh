@@ -126,6 +126,13 @@ type Config struct {
 	// starts turning along it, so the arena shrinking meanwhile does not
 	// catch it still heading out.
 	BotTurnBuffer float64
+	// BotHunterReaction is how late a bot hunter acts on the runner: it is
+	// given the runner's newest validated position at or before
+	// now − BotHunterReaction, and the velocity between that sample and the
+	// one before it. 0 is the newest position, as a human hunter sees it.
+	// It is the bot hunter's handicap; without one it caught every runner
+	// that spawned 275 units from the wall within about 3 s.
+	BotHunterReaction time.Duration
 	// BotLeadMax caps how far ahead a bot hunter predicts the runner.
 	BotLeadMax time.Duration
 	// BotPinOffset is how far inside the runner (towards the centre) a bot
@@ -203,8 +210,11 @@ func DefaultConfig() Config {
 		BotReactionMin: 180 * time.Millisecond,
 		BotReactionMax: 260 * time.Millisecond,
 		BotTurnBuffer:  15,
-		BotLeadMax:     time.Second,
-		BotPinOffset:   40,
+		// The owner's choice from the tuning simulation, with the spawn
+		// points above and BotLeadMax.
+		BotHunterReaction: 350 * time.Millisecond,
+		BotLeadMax:        time.Second,
+		BotPinOffset:      40,
 
 		DrawTolerance: 1e-3,
 		Points: Points{
@@ -272,6 +282,13 @@ func (c Config) Validate() error {
 		"need 0 <= BotReactionMin <= BotReactionMax, got %v, %v", c.BotReactionMin, c.BotReactionMax)
 	check(c.BotTurnBuffer >= 0 && c.VRunner/c.OmegaMax+c.BotTurnBuffer < c.RMin,
 		"need BotTurnBuffer >= 0 and VRunner/OmegaMax + BotTurnBuffer < RMin, got %v", c.BotTurnBuffer)
+	check(c.BotHunterReaction >= 0, "BotHunterReaction must be >= 0, got %v", c.BotHunterReaction)
+	// At one position per tick the runner's ring must hold the sample at or
+	// before now − BotHunterReaction and the one before it, for the
+	// velocity.
+	check(time.Duration(c.RingSize-2)*c.Tick >= c.BotHunterReaction,
+		"(RingSize−2)·Tick (%v) does not reach back BotHunterReaction (%v) and one sample more",
+		time.Duration(c.RingSize-2)*c.Tick, c.BotHunterReaction)
 	check(c.BotLeadMax >= 0, "BotLeadMax must be >= 0, got %v", c.BotLeadMax)
 	check(c.BotPinOffset >= 0, "BotPinOffset must be >= 0, got %v", c.BotPinOffset)
 	check(c.DrawTolerance >= 0, "DrawTolerance must be >= 0, got %v", c.DrawTolerance)

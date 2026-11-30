@@ -249,6 +249,88 @@ func TestLiveView(t *testing.T) {
 	assert.InDelta(t, 200, vel.Y, 1e-9)
 }
 
+// TestReactedView: the bot hunter's view of the runner reaction late is the
+// newest sample at or before now − reaction, with the velocity between it
+// and the sample before it; before the ring reaches back that far the
+// runner stands on its spawn point.
+func TestReactedView(t *testing.T) {
+	// Each step has a velocity of its own: (100, 0), (0, 200), (300, 0),
+	// (0, 400).
+	r := ringOf(8, pt{0, 0, 0}, pt{40, 4, 0}, pt{80, 4, 8}, pt{120, 16, 8}, pt{160, 16, 24})
+	spawn := vec{-7, 3}
+	now := t0.Add(ms(200))
+	view := func(now time.Time, reaction time.Duration) [2]vec {
+		pos, vel := reactedView(r, now, reaction, spawn)
+		return [2]vec{pos, vel}
+	}
+
+	assert.Equal(t, [2]vec{{16, 24}, {0, 400}}, view(now, 0), "no reaction: the live view")
+	assert.Equal(t, [2]vec{{16, 8}, {300, 0}}, view(now, ms(80)), "the sample exactly at now − reaction, and the step into it")
+	assert.Equal(t, [2]vec{{4, 8}, {0, 200}}, view(now.Add(-time.Nanosecond), ms(80)), "one nanosecond earlier it is not yet seen")
+	assert.Equal(t, [2]vec{{4, 8}, {0, 200}}, view(now, ms(119)), "the newest at or before, not the nearest")
+	assert.Equal(t, [2]vec{{4, 0}, {100, 0}}, view(now, ms(160)))
+	assert.Equal(t, [2]vec{{0, 0}, {}}, view(now, ms(200)), "exactly one sample at or before: no velocity")
+	assert.Equal(t, [2]vec{{0, 0}, {}}, view(now, ms(161)), "one sample: no velocity")
+	assert.Equal(t, [2]vec{spawn, {}}, view(now, ms(200)+time.Nanosecond), "none yet: the spawn point, standing")
+
+	empty := newRing(8)
+	pos, vel := reactedView(&empty, now, ms(80), spawn)
+	assert.Equal(t, [2]vec{spawn, {}}, [2]vec{pos, vel}, "an empty ring")
+
+	same := ringOf(8, pt{0, 0, 0}, pt{40, 5, 5}, pt{40, 9, 9})
+	pos, vel = reactedView(same, t0.Add(ms(100)), ms(60), spawn)
+	assert.Equal(t, [2]vec{{9, 9}, {}}, [2]vec{pos, vel}, "two samples at one ServerTs give no velocity")
+}
+
+// TestBotHunterReactsLate: two bot matches in which the human runner does
+// the same until T and then goes up in one and down in the other. The bot
+// hunter moves identically in both until BotHunterReaction after T, and
+// differently from the first tick at which it may see T.
+func TestBotHunterReactsLate(t *testing.T) {
+	cfg := DefaultConfig()
+	require.Equal(t, ms(350), cfg.BotHunterReaction)
+	const turnAt = 25 // T: the tick, 40 ms apart, at which the runners part
+	paths := [2][]vec{}
+	for i, dir := range []float64{1, -1} {
+		h, start := botMatch(t, cfg)
+		human := h.r.byID["human"]
+		for k := 1; k <= 50; k++ {
+			now := start.Add(time.Duration(k) * ms(40))
+			if k >= turnAt {
+				h.send(now, human, 0, dir*300)
+			} else {
+				h.send(now, human, human.mot.pos.X, human.mot.pos.Y)
+			}
+			h.r.tick(now)
+			require.Equal(t, stateHalf1, h.r.state)
+			paths[i] = append(paths[i], h.r.bot.mot.pos)
+		}
+	}
+	firstSeen := turnAt + int((cfg.BotHunterReaction+ms(39))/ms(40)) // the first tick at or after T + reaction
+	require.Equal(t, 34, firstSeen)
+	for k := 1; k < firstSeen; k++ {
+		assert.Equal(t, paths[0][k-1], paths[1][k-1], "tick %d: before T + reaction the bot cannot know", k)
+	}
+	assert.NotEqual(t, paths[0][firstSeen-1], paths[1][firstSeen-1], "tick %d: from T + reaction it reacts", firstSeen)
+}
+
+// TestBotHunterStartsForTheRunnerSpawn: before its reaction delay reaches
+// back into the half, the bot hunter makes for the runner's spawn point
+// from Config at full speed.
+func TestBotHunterStartsForTheRunnerSpawn(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.RunnerSpawnX = 200
+	h, start := botMatch(t, cfg)
+	now := start
+	for k := 1; now.Add(cfg.Tick).Sub(start) < cfg.BotHunterReaction; k++ {
+		now = start.Add(time.Duration(k) * cfg.Tick)
+		h.r.tick(now)
+	}
+	bot := h.r.bot.mot.pos
+	assert.InDelta(t, 0, bot.Y, 1e-9, "straight along the axis")
+	assert.Greater(t, bot.X, -450+225*0.3, "towards (200, 0) at full speed")
+}
+
 // TestBotMatchHasNoClamp is the owner's acceptance test for the bot: a whole
 // bot match, both halves to the end, and the pipeline never corrects the
 // bot (bot_clamp == 0). The bot hunts in the first half and runs in the

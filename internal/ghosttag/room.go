@@ -302,7 +302,7 @@ func (r *room) stepBot(now time.Time) {
 		plan := botPlanRadius(r.cfg, r.elapsed(now))
 		target = r.botRunner.next(b.mot, now, plan, delayedSight(&opp.hist, now, r.cfg.BotSightDelay, spawn))
 	} else {
-		pos, vel := liveView(&opp.hist)
+		pos, vel := reactedView(&opp.hist, now, r.cfg.BotHunterReaction, spawnPoint(r.cfg, roleRunner))
 		target = r.botHunter.next(b.mot, now, radius, pos, vel)
 	}
 	var hint vec // the dead-reckoning hint: the bot's velocity in this step

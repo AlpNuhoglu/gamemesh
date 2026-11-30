@@ -49,6 +49,7 @@ func TestDefaultSpawnAndBotTuning(t *testing.T) {
 	c := DefaultConfig()
 	assert.Equal(t, 0.0, c.RunnerSpawnX)
 	assert.Equal(t, -450.0, c.HunterSpawnX)
+	assert.Equal(t, 350*time.Millisecond, c.BotHunterReaction)
 }
 
 // TestConfigValidateRejects: α outside (0, 1), RMin outside (0, R0] and the
@@ -85,13 +86,17 @@ func TestConfigValidateRejects(t *testing.T) {
 		"spawns exactly DCapture apart":  func(c *Config) { c.RunnerSpawnX = c.HunterSpawnX + c.DCapture },
 		"spawns within capture, swapped": func(c *Config) { c.RunnerSpawnX = c.HunterSpawnX - c.DCapture/2 },
 		"spawns on one point":            func(c *Config) { c.RunnerSpawnX = c.HunterSpawnX },
-		"ring too small":                 func(c *Config) { c.RingSize = 1 },
-		"ring shorter than sight":        func(c *Config) { c.RingSize = 50 },
-		"grace total under grace":        func(c *Config) { c.TGraceTotal = c.TGrace - time.Millisecond },
-		"inbox zero":                     func(c *Config) { c.InboxSize = 0 },
-		"reaction min above max":         func(c *Config) { c.BotReactionMin = c.BotReactionMax + time.Millisecond },
-		"settle timeout zero":            func(c *Config) { c.SettleTimeout = 0 },
-		"trail delay zero":               func(c *Config) { c.TrailDelay = 0 },
+		"bot hunter reaction negative":   func(c *Config) { c.BotHunterReaction = -time.Nanosecond },
+		"bot hunter reaction past the ring": func(c *Config) {
+			c.BotHunterReaction = time.Duration(c.RingSize-2)*c.Tick + time.Nanosecond
+		},
+		"ring too small":          func(c *Config) { c.RingSize = 1 },
+		"ring shorter than sight": func(c *Config) { c.RingSize = 50 },
+		"grace total under grace": func(c *Config) { c.TGraceTotal = c.TGrace - time.Millisecond },
+		"inbox zero":              func(c *Config) { c.InboxSize = 0 },
+		"reaction min above max":  func(c *Config) { c.BotReactionMin = c.BotReactionMax + time.Millisecond },
+		"settle timeout zero":     func(c *Config) { c.SettleTimeout = 0 },
+		"trail delay zero":        func(c *Config) { c.TrailDelay = 0 },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -115,6 +120,10 @@ func TestConfigValidateAcceptsEdges(t *testing.T) {
 		"hunter just inside":         func(c *Config) { c.HunterSpawnX = -c.R0 + 1e-9 },
 		"just over DCapture apart":   func(c *Config) { c.RunnerSpawnX = c.HunterSpawnX + c.DCapture + 1e-9 },
 		"hunter right of the runner": func(c *Config) { c.RunnerSpawnX, c.HunterSpawnX = -200, 200 },
+		"no bot hunter reaction":     func(c *Config) { c.BotHunterReaction = 0 },
+		"bot hunter reaction as far as the ring reaches": func(c *Config) {
+			c.BotHunterReaction = time.Duration(c.RingSize-2) * c.Tick
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := DefaultConfig()
