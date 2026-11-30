@@ -29,6 +29,8 @@ export class TouchInput {
 
     target.addEventListener("pointerdown", (e) => {
       if (e.pointerType !== "touch" || this.id !== null) return;
+      // A button (play again) takes its own touches.
+      if (e.target instanceof Element && e.target.closest("button") !== null) return;
       e.preventDefault();
       this.id = e.pointerId;
       this.ox = this.x = e.clientX;

@@ -480,6 +480,10 @@ Token 2 saat yaşar. İstemci onu **sessizce** yeniler:
 **İki sekme, tek kimlik.** Kimlik tarayıcı profilinin deposunda durduğu için
 aynı profilin iki sekmesi aynı misafirdir; her biri kendi maçına girer. İki
 insanın karşılaşması için iki ayrı profil (ya da bir gizli pencere) gerekir.
+Yerel deneme için `?guest=tab` parametresi kimliği o sekmenin
+`sessionStorage`'ında tutar; iki sekme o zaman iki misafirdir. Parametre
+yokken hiçbir şey değişmez. Çoğaltılan sekme deposunu da kopyaladığı için
+aynı misafir olarak kalır.
 
 Oyuncu bunların hiçbirinde bir ekran görmez. Maç ortasında `1008` gelirse
 yenileme `T_grace` (5 sn) içinde bitmek zorundadır; maç dışındaki erken
@@ -494,6 +498,35 @@ kurulum, kayıt veya açıklama olmadan oynayabilmelidir.
 
 Akış: WebSocket açılır → `POST /queue` (`mode: ghosttag`) → `MatchFound`
 → `join` → `snap`. Maç sonunda "tekrar oyna" aynı akışı kuyruktan başlatır.
+
+**Yarı başında tek işaret.** Kaçak ilk 2 saniyede hareket eden bir şey
+görmez (bölüm 3.3) ve yerinde durursa o sürede yakalanır (bölüm 11). Geri
+sayım cümlesi bunu söyler ve yarı başlarken kaçağa `trail_ms` boyunca kısa
+bir "RUN!" işareti, avcıya kısa bir "CATCH!" işareti gösterilir. Öğretici
+değildir; tek işarettir.
+
+**Maç sonu nedenini söyler.** `match_end` kimin kazandığını taşır, nedenini
+taşımaz. İstemci nedeni iki `half_end` mesajından çıkarır ve sonucun altında
+tek cümleyle yazar; sıra sunucudaki karar sırasıdır (bölüm 1.4):
+
+| Durum | Cümlenin söylediği |
+|---|---|
+| Yalnızca bir yarıda yakalama | Yakalayan kazandı, süresiyle |
+| İki yarıda da yakalama, süreler farklı | Hızlı olan kazandı, iki süreyle |
+| Yakalama yok, ya da süreler eşit | Baskıya kaldı: avcıyken avına daha yakın duran kazandı |
+| İkiden az yarı oynandı | Rakip ayrıldı (hükmen) |
+| Beraberlik | Ne yakalama ne baskı ayırdı |
+| Kazanan yok, beraberlik değil | Maç iptal edildi, sayılmaz |
+
+Baskının sayısal değeri istemciye gönderilmez; baskıyla biten maç adıyla
+söylenir, ölçüyle değil.
+
+**Roller şekille de ayrılır.** Avcı turuncu baklava, kaçak mavi dairedir:
+arenada, üst şeritteki rozette ve ekran başlıklarında. Renk tek ayırıcı
+değildir. Kaçağın gördüğü iz içi boş, kesik çizgili bir baklavadır ve
+"2 s ago" etiketini taşır (değer `trail_ms`'den gelir). Görsel efektler
+gerçek konumların üstüne biner; karakter konumları, tahmin, enterpolasyon ve
+izin yaptığından öte yumuşatılmaz. `prefers-reduced-motion` gözetilir.
 
 ### 3.8 Geliştirici modu
 
@@ -1232,6 +1265,10 @@ kararlar:
 | Daralırken ileri bakış | Karakter, paketin varacağı andaki yarıçapın içinde tutulur | 3.5 |
 | İstemcide kalan sabitler | Oyun kuralı olmayan sekiz sunum ve bağlantı ayarı | 3.5 |
 | Gömme dizini | Build çıktısı `internal/gateway/webui/embedded/app`; izlenen bir README derlemeyi ayakta tutar | 9 Not D |
+| Maç sonu nedeni | İstemci iki `half_end`'den çıkarır; baskı adıyla söylenir | 3.7 |
+| Yarı başı işareti | Kaçağa "RUN!", avcıya "CATCH!"; sunucu sabitlerine dokunulmaz | 3.7 |
+| Roller | Renkle birlikte şekille ayrılır | 3.7 |
+| Sekmeye özel kimlik | `?guest=tab`, yalnızca yerel deneme için | 3.6 |
 
 **Kapsam dışı:** ikinci oyun modu, özel oda ve davet bağlantısı, Ghost
 replay arşivi, sohbet, profil düzenleme, kozmetik, başarımlar, ses, CDN'e

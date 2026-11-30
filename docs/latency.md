@@ -577,6 +577,23 @@ later build has to be measured again at 60 Hz. The two buffers measured the
 same in it (60.9 and 2001.8 ms), as they should: they do not depend on the
 frame rate.
 
+### After the visual pass, measured 2026-11-30
+
+The later build was measured again once the browser drew at 60 Hz (16.67 ms
+a frame in both pages), the same way: 66 presses for the live view, 26 for
+the trail, none left out.
+
+| What | Before the visual pass | After it |
+|---|---|---|
+| Key → first frame, p50 / p95 | 49.0 / 70.4 ms | 50.3 / 68.4 ms |
+| Live picture behind the sender, p50 / p95 | 60.9 / 65.2 ms | 60.8 / 63.1 ms |
+| Trail behind the sender, p50 / p95 | 2001.9 / 2002.9 ms | 2001.8 / 2003.4 ms |
+
+The differences are within what two runs of the same build differ by; the
+visual pass did not change the latency. Its frame callback takes 0.3 ms (p50)
+and 0.5 ms (p95) while playing. In the live view 720 of 767 frames were
+between 55 and 70 ms behind; the rest were, as before, not traced.
+
 ## Not done
 
 - **Cross-replica relay.** The relay fans out from one replica's hub, so two
