@@ -18,9 +18,11 @@ import (
 //     which reads the hunter's ring no later than BotSightDelay before now:
 //     the same information a human runner has, a trail 2 s behind. It adds
 //     a human reaction delay on top and avoids the wall.
-//   - botHunter (the human runs) sees the runner live, as a human hunter
-//     does: the runner's latest validated position and the velocity derived
-//     from its last two.
+//   - botHunter (the human runs) sees the runner as a human hunter does,
+//     but BotHunterReaction late (reactedView): the runner's newest
+//     validated position at or before that moment and the velocity derived
+//     from it and the sample before. The delay is its handicap: acting on
+//     the live position it caught every runner within seconds.
 //
 // Neither brain holds a reference to the room, a player or a ring.
 //
@@ -46,6 +48,26 @@ func botDt(c *Config, self motion, now time.Time) float64 {
 // the arena that shrinks meanwhile. A runner that starts turning there can
 // face along the wall before it reaches it.
 func botTurnRadius(c *Config) float64 { return c.VRunner/c.OmegaMax + c.BotTurnBuffer }
+
+// botLookAhead is how far ahead the bot runner looks at the arena while it
+// shrinks: the time a quarter turn takes at OmegaMax (π/2ω_max, from
+// running straight at the wall to running along it), plus one tick for
+// the step after the one being planned. Planning against the radius of
+// now, a runner that came at the wall head on was still turning when the
+// arena shrank past it, and the pipeline had to pull it back in. It is
+// the idea the browser client applies to its own packets while the arena
+// shrinks (section 3.5): keep inside the radius it will be.
+func botLookAhead(c *Config) time.Duration {
+	return time.Duration(math.Pi/(2*c.OmegaMax)*float64(time.Second)) + c.Tick
+}
+
+// botPlanRadius is the arena radius the bot runner plans its step with at
+// elapsed active time into a half: R(t) botLookAhead later. Validation
+// still uses R(t) itself. Until botLookAhead before the shrink starts it is
+// R0, as R(t) is, so the bot runner moves exactly as without it.
+func botPlanRadius(c *Config, elapsed time.Duration) float64 {
+	return arenaRadius(c, elapsed+botLookAhead(c))
+}
 
 // botWallInward is how much inwards the bot runner bends while it turns
 // along the wall: the target direction is the tangent plus this much of the
@@ -177,7 +199,7 @@ type botHunter struct {
 }
 
 // next returns the bot hunter's target for its step at now, from self, given
-// the runner's latest validated position and velocity. It aims where the
+// the runner's position and velocity as reactedView gives them. It aims where the
 // runner will be when the hunter could get there (up to BotLeadMax ahead,
 // inside the arena) and, while still far, at a point BotPinOffset nearer
 // the centre than that, so it comes from the inside and drives the runner
@@ -222,4 +244,32 @@ func liveView(runner *ring) (pos, vel vec) {
 		vel = last.p.sub(prev.p).scale(1 / dt)
 	}
 	return last.p, vel
+}
+
+// reactedView is what a bot hunter that reacts reaction late sees of a
+// runner at now: the newest sample at or before now − reaction, and the
+// velocity between it and the sample before it (zero without one). Until
+// the ring reaches back that far, in the first moments of a half, the
+// runner stands on its spawn point. A reaction of 0 is liveView.
+func reactedView(runner *ring, now time.Time, reaction time.Duration, spawn vec) (pos, vel vec) {
+	if reaction <= 0 {
+		return liveView(runner)
+	}
+	horizon := now.Add(-reaction)
+	i := runner.len() - 1
+	for i >= 0 && runner.at(i).ts.After(horizon) {
+		i--
+	}
+	if i < 0 {
+		return spawn, vec{}
+	}
+	s := runner.at(i)
+	if i == 0 {
+		return s.p, vec{}
+	}
+	prev := runner.at(i - 1)
+	if dt := s.ts.Sub(prev.ts).Seconds(); dt > 0 {
+		vel = s.p.sub(prev.p).scale(1 / dt)
+	}
+	return s.p, vel
 }

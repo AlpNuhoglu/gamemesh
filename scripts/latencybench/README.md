@@ -50,15 +50,19 @@ What changes from the relay mode:
   run fails rather than measure against it.
 - After the join the bench waits for the first half (`HALF_1_ACTIVE`, after a
   2 s countdown). The server drops `seq` and `cts`, so nothing the client sends
-  survives but the position: the sender moves from its spawn along +y, 0.5
-  units per message, and the receiver recovers each message's index from the
-  `y` it is told. Send times stay in the process, on one monotonic clock.
+  survives but the position: the sender moves from its spawn towards the
+  centre (from the centre itself, along +y), 0.5 units per message, and the
+  receiver recovers each message's index from the position it is told. The
+  spawn points are the ones the room's `HALF_1_ACTIVE` snap reports. Send
+  times stay in the process, on one monotonic clock.
 - `clipped` counts positions that map to no message sent: the server
   corrected them. It must be 0; anything else fails the run.
 - `-interval` defaults to 40 ms (the game's 25 Hz). `-samples` × `-interval`
   must end before the arena starts to shrink, 30 s into the half (with 1 s
   margin), and the path must stay inside the arena: 550 × 40 ms is 22 s and
-  275 units. The tool refuses anything else up front.
+  275 units. The tool refuses up front a path longer than the arena's radius
+  (less 1 unit), and checks the path against the room's spawn points and
+  radius when the half starts.
 - `-metrics` reads `gamemesh_ws_game_duration_seconds` instead of the relay's
   histogram, with `gamemesh_ws_game_dropped_total`,
   `gamemesh_ws_relay_rejected_total` and `gamemesh_ws_game_events_total`.

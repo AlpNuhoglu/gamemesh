@@ -43,6 +43,16 @@ func TestDefaultConfigIsSection8(t *testing.T) {
 	assert.Equal(t, 40*time.Millisecond, c.Tick)
 }
 
+// TestDefaultSpawnAndBotTuning: the spawn points and the bot settings the
+// owner chose to let a runner survive the opening against the bot hunter.
+func TestDefaultSpawnAndBotTuning(t *testing.T) {
+	c := DefaultConfig()
+	assert.Equal(t, 0.0, c.RunnerSpawnX)
+	assert.Equal(t, -450.0, c.HunterSpawnX)
+	assert.Equal(t, 350*time.Millisecond, c.BotHunterReaction)
+	assert.Equal(t, 500*time.Millisecond, c.BotLeadMax)
+}
+
 // TestConfigValidateRejects: α outside (0, 1), RMin outside (0, R0] and the
 // other values that would make the game meaningless are refused, NaN
 // included.
@@ -67,9 +77,20 @@ func TestConfigValidateRejects(t *testing.T) {
 		"shrink longer than half": func(c *Config) {
 			c.TShrink = c.THalf + time.Second
 		},
-		"tick zero":               func(c *Config) { c.Tick = 0 },
-		"spawn outside arena":     func(c *Config) { c.SpawnDistance = c.R0 },
-		"spawns within capture":   func(c *Config) { c.SpawnDistance = c.DCapture / 4 },
+		"tick zero":                      func(c *Config) { c.Tick = 0 },
+		"runner spawn on the wall":       func(c *Config) { c.RunnerSpawnX = c.R0 },
+		"runner spawn outside, negative": func(c *Config) { c.RunnerSpawnX = -c.R0 - 1 },
+		"runner spawn NaN":               func(c *Config) { c.RunnerSpawnX = math.NaN() },
+		"hunter spawn on the wall":       func(c *Config) { c.HunterSpawnX = -c.R0 },
+		"hunter spawn outside, positive": func(c *Config) { c.HunterSpawnX = c.R0 + 1 },
+		"hunter spawn NaN":               func(c *Config) { c.HunterSpawnX = math.NaN() },
+		"spawns exactly DCapture apart":  func(c *Config) { c.RunnerSpawnX = c.HunterSpawnX + c.DCapture },
+		"spawns within capture, swapped": func(c *Config) { c.RunnerSpawnX = c.HunterSpawnX - c.DCapture/2 },
+		"spawns on one point":            func(c *Config) { c.RunnerSpawnX = c.HunterSpawnX },
+		"bot hunter reaction negative":   func(c *Config) { c.BotHunterReaction = -time.Nanosecond },
+		"bot hunter reaction past the ring": func(c *Config) {
+			c.BotHunterReaction = time.Duration(c.RingSize-2)*c.Tick + time.Nanosecond
+		},
 		"ring too small":          func(c *Config) { c.RingSize = 1 },
 		"ring shorter than sight": func(c *Config) { c.RingSize = 50 },
 		"grace total under grace": func(c *Config) { c.TGraceTotal = c.TGrace - time.Millisecond },
@@ -87,9 +108,28 @@ func TestConfigValidateRejects(t *testing.T) {
 	}
 }
 
-// TestConfigValidateAcceptsEdges: RMin equal to R0 (no shrink) is allowed.
+// TestConfigValidateAcceptsEdges: RMin equal to R0 (no shrink) is allowed,
+// and so are spawn points just inside the arena, just over DCapture apart,
+// in either order along the axis.
 func TestConfigValidateAcceptsEdges(t *testing.T) {
 	c := DefaultConfig()
 	c.RMin = c.R0
 	assert.NoError(t, c.Validate())
+
+	for name, mutate := range map[string]func(*Config){
+		"runner just inside":         func(c *Config) { c.RunnerSpawnX = c.R0 - 1e-9 },
+		"hunter just inside":         func(c *Config) { c.HunterSpawnX = -c.R0 + 1e-9 },
+		"just over DCapture apart":   func(c *Config) { c.RunnerSpawnX = c.HunterSpawnX + c.DCapture + 1e-9 },
+		"hunter right of the runner": func(c *Config) { c.RunnerSpawnX, c.HunterSpawnX = -200, 200 },
+		"no bot hunter reaction":     func(c *Config) { c.BotHunterReaction = 0 },
+		"bot hunter reaction as far as the ring reaches": func(c *Config) {
+			c.BotHunterReaction = time.Duration(c.RingSize-2) * c.Tick
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := DefaultConfig()
+			mutate(&c)
+			assert.NoError(t, c.Validate())
+		})
+	}
 }

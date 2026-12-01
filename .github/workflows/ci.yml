@@ -87,6 +87,37 @@ jobs:
             done
           done
           exit $bad
+      # The deploy's smoke test logs in as a fixed account (SMOKE_USER in
+      # deploy.sh). The player service's account sweep deletes what the
+      # latency bench leaves behind, which it knows by two marks: a username
+      # that starts with "bench" and an address under latencybench.invalid.
+      # The smoke account once had both (benchsmoke), and the release that
+      # turned the sweep on deleted it in the middle of its own deploy
+      # (2026-12-01): the rollouts finished, the smoke test could not log in,
+      # the deploy failed and so did its rollback. The account must carry
+      # neither mark. The name is checked where it is defined, the address in
+      # the one command that creates the account (docs/deployment.md). The
+      # sweep itself knows nothing about this account, and should not.
+      - name: The deploy's smoke account is not a bench account
+        run: |
+          script=.github/actions/deploy/deploy.sh
+          doc=docs/deployment.md
+          user=$(grep -oE 'SMOKE_USER=[A-Za-z0-9_]+' "$script" | head -1 | cut -d= -f2)
+          if [ -z "$user" ]; then
+            echo "::error file=$script::SMOKE_USER is not set here any more; where is the smoke account named?"; exit 1
+          fi
+          bad=0
+          case "$user" in
+            bench*) echo "::error file=$script::the smoke account '$user' starts with \"bench\": the account sweep would delete it as a bench account"; bad=1 ;;
+          esac
+          create=$(grep -E "username:\"$user\"" "$doc" || true)
+          if [ -z "$create" ]; then
+            echo "::error file=$doc::no command here creates the smoke account '$user'"; bad=1
+          elif printf '%s\n' "$create" | grep -q 'latencybench\.invalid'; then
+            echo "::error file=$doc::the smoke account '$user' is created with an address under latencybench.invalid: the account sweep would delete it"; bad=1
+          fi
+          [ $bad = 0 ] && echo "smoke account '$user': not a bench account by name or address"
+          exit $bad
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -611,7 +642,7 @@ jobs:
 
       # Checks the images exist, applies after a server-side dry run, waits
       # for every workload and for https://api.gamemesh.app to serve this
-      # commit and answer a join on /ws (as benchsmoke, SMOKE_PASSWORD); if
+      # commit and answer a join on /ws (as the smoke account, SMOKE_PASSWORD); if
       # any of that fails, redeploys the commit that ran before (with its own
       # manifests) and fails the job. See deploy.sh.
       - name: Deploy this commit

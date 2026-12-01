@@ -3,6 +3,7 @@ package ghosttag
 import (
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -97,9 +98,13 @@ type Config struct {
 	// interval and should equal the client's (40 ms) for the bot to be
 	// neither faster nor slower than a human.
 	Tick time.Duration
-	// SpawnDistance is how far from the centre each player spawns: the
-	// hunter at (−SpawnDistance, 0), the runner at (+SpawnDistance, 0).
-	SpawnDistance float64
+	// RunnerSpawnX and HunterSpawnX are where the runner and the hunter
+	// start every half, on the x axis: (RunnerSpawnX, 0) and
+	// (HunterSpawnX, 0). Each starts facing the other. By default the
+	// runner starts in the centre and the hunter 450 units away; from
+	// (+225, 0), with 275 units of room behind it, a runner against the bot
+	// hunter was caught about 3 s in whatever it did.
+	RunnerSpawnX, HunterSpawnX float64
 	// RingSize is the number of validated positions kept per player. It must
 	// cover the capture window and the bot's sight delay at the fastest rate
 	// a client can send (the gateway allows bursts above 25 Hz), not only at
@@ -121,6 +126,13 @@ type Config struct {
 	// starts turning along it, so the arena shrinking meanwhile does not
 	// catch it still heading out.
 	BotTurnBuffer float64
+	// BotHunterReaction is how late a bot hunter acts on the runner: it is
+	// given the runner's newest validated position at or before
+	// now − BotHunterReaction, and the velocity between that sample and the
+	// one before it. 0 is the newest position, as a human hunter sees it.
+	// It is the bot hunter's handicap; without one it caught every runner
+	// that spawned 275 units from the wall within about 3 s.
+	BotHunterReaction time.Duration
 	// BotLeadMax caps how far ahead a bot hunter predicts the runner.
 	BotLeadMax time.Duration
 	// BotPinOffset is how far inside the runner (towards the centre) a bot
@@ -186,8 +198,9 @@ func DefaultConfig() Config {
 		PressureInterval:    200 * time.Millisecond,
 		ClampInterval:       400 * time.Millisecond,
 
-		Tick:          40 * time.Millisecond,
-		SpawnDistance: 225, // the snap example of section 6
+		Tick:         40 * time.Millisecond,
+		RunnerSpawnX: 0,
+		HunterSpawnX: -450,
 		// 2.5 s at the gateway's sustained 60 msg/s is 150 positions; at
 		// 25 Hz this is 6.4 s.
 		RingSize:       160,
@@ -197,8 +210,11 @@ func DefaultConfig() Config {
 		BotReactionMin: 180 * time.Millisecond,
 		BotReactionMax: 260 * time.Millisecond,
 		BotTurnBuffer:  15,
-		BotLeadMax:     time.Second,
-		BotPinOffset:   40,
+		// The owner's choice from the tuning simulation, with the spawn
+		// points above and BotLeadMax.
+		BotHunterReaction: 350 * time.Millisecond,
+		BotLeadMax:        500 * time.Millisecond,
+		BotPinOffset:      40,
 
 		DrawTolerance: 1e-3,
 		Points: Points{
@@ -247,10 +263,12 @@ func (c Config) Validate() error {
 	check(c.PressureInterval > 0, "PressureInterval must be > 0, got %v", c.PressureInterval)
 	check(c.ClampInterval >= 0, "ClampInterval must be >= 0, got %v", c.ClampInterval)
 	check(c.Tick > 0, "Tick must be > 0, got %v", c.Tick)
-	// Both spawn points inside the arena, and not already within capture
-	// distance of each other.
-	check(c.SpawnDistance > 0 && c.SpawnDistance < c.R0, "need 0 < SpawnDistance < R0, got %v", c.SpawnDistance)
-	check(2*c.SpawnDistance > c.DCapture, "the spawn points are within DCapture of each other")
+	// Both spawn points inside the arena as it starts, and not already
+	// within capture distance of each other.
+	check(math.Abs(c.RunnerSpawnX) < c.R0, "RunnerSpawnX must lie inside the arena (|x| < R0), got %v", c.RunnerSpawnX)
+	check(math.Abs(c.HunterSpawnX) < c.R0, "HunterSpawnX must lie inside the arena (|x| < R0), got %v", c.HunterSpawnX)
+	check(math.Abs(c.RunnerSpawnX-c.HunterSpawnX) > c.DCapture,
+		"the spawn points %v and %v are within DCapture (%v) of each other", c.RunnerSpawnX, c.HunterSpawnX, c.DCapture)
 	check(c.RingSize >= 2, "RingSize must be >= 2, got %d", c.RingSize)
 	// At one position per tick (the bot, a client at the nominal rate) the
 	// ring must reach back past what the bot runner looks at.
@@ -264,6 +282,13 @@ func (c Config) Validate() error {
 		"need 0 <= BotReactionMin <= BotReactionMax, got %v, %v", c.BotReactionMin, c.BotReactionMax)
 	check(c.BotTurnBuffer >= 0 && c.VRunner/c.OmegaMax+c.BotTurnBuffer < c.RMin,
 		"need BotTurnBuffer >= 0 and VRunner/OmegaMax + BotTurnBuffer < RMin, got %v", c.BotTurnBuffer)
+	check(c.BotHunterReaction >= 0, "BotHunterReaction must be >= 0, got %v", c.BotHunterReaction)
+	// At one position per tick the runner's ring must hold the sample at or
+	// before now − BotHunterReaction and the one before it, for the
+	// velocity.
+	check(time.Duration(c.RingSize-2)*c.Tick >= c.BotHunterReaction,
+		"(RingSize−2)·Tick (%v) does not reach back BotHunterReaction (%v) and one sample more",
+		time.Duration(c.RingSize-2)*c.Tick, c.BotHunterReaction)
 	check(c.BotLeadMax >= 0, "BotLeadMax must be >= 0, got %v", c.BotLeadMax)
 	check(c.BotPinOffset >= 0, "BotPinOffset must be >= 0, got %v", c.BotPinOffset)
 	check(c.DrawTolerance >= 0, "DrawTolerance must be >= 0, got %v", c.DrawTolerance)
