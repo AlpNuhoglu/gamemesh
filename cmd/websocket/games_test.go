@@ -99,6 +99,9 @@ func fastGame() ghosttag.Config {
 	c.BotSightDelay = 50 * time.Millisecond
 	c.BotReactionMin = 5 * time.Millisecond
 	c.BotReactionMax = 10 * time.Millisecond
+	// At a 2 ms tick the ring holds about 316 ms, less than the default
+	// 350 ms the bot hunter reacts late by, and Validate refuses that.
+	c.BotHunterReaction = 10 * time.Millisecond
 	return c
 }
 
