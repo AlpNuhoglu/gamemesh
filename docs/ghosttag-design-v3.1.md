@@ -1,7 +1,8 @@
 # Ghost Tag — Oyun ve Teknik Tasarım Dokümanı
 
 **Sürüm:** v3.1 (kesinleşmiş spesifikasyon; 2026-11-16 uygulama kararları
-bölüm 13'te, 2026-11-22 istemci adımının kararları bölüm 14'te)
+bölüm 13'te, 2026-11-22 istemci adımının kararları bölüm 14'te, 2026-12-01
+açılış ayarı bölüm 15'te)
 **Proje:** GameMesh — Faz 3 demo istemcisi
 
 ---
@@ -44,8 +45,10 @@ ardışık iki doğrulanmış konumdan türetir.**
 
 #### Başlangıç ve sıfırlama kuralı (`has_prev_motion == false`)
 
-**Yarı başlangıcında** (`COUNTDOWN_1` ve `ROLE_SWAP` sonrası): her iki oyuncu
-simetrik başlangıç noktalarına yerleştirilir; `θ_{n-1}`, `ServerTs` ve halka
+**Yarı başlangıcında** (`COUNTDOWN_1` ve `ROLE_SWAP` sonrası): kaçak arenanın
+merkezine `(0, 0)`, avcı `(−450, 0)` noktasına yerleştirilir, her biri
+diğerine dönük (bölüm 8 ve 15; 2026-12-01'e kadar noktalar simetrikti:
+`(+225, 0)` ve `(−225, 0)`); `θ_{n-1}`, `ServerTs` ve halka
 tamponlar temizlenir. Yeni yarının ilk hareket paketinde konum, başlangıç
 noktasına göre hız sınırından geçirilir ancak **açısal atalet kontrolü
 atlanır** ve ilk yön `θ_0` kaydedilir.
@@ -244,10 +247,18 @@ bulunur.
 Bu kural iki işe yarar: bot fiziksel kuralları aşamaz, ve her bot maçı
 doğrulama hattının canlı testine dönüşür.
 
-**Bot Avcı** (oyuncu kaçak): kaçağın son doğrulanmış konumu ve türetilmiş yön
+**Bot Avcı** (oyuncu kaçak): kaçağın doğrulanmış konumu ve türetilmiş yön
 vektörü üzerinden kestirimci ön-kesme uygular; kaçağı `R(t)` sınırına
 sıkıştıracak açıdan yaklaşır. Oyuncu botu doğrudan görmediği için mekanik
 hareketi fark edilmez.
+
+Bot avcı kaçağı canlı değil, **tepki gecikmesiyle** görür (2026-12-01,
+bölüm 15): kararını kaçağın `şimdi − 350 ms` anındaki ya da ondan önceki en
+yeni doğrulanmış konumuna ve o örnekle bir öncekinin arasındaki hıza göre
+verir. Halka o kadar geriye uzanmıyorken (yarının ilk anları) kaçak
+başlangıç noktasında ve hızsız sayılır. Öne nişan alma süresi en fazla
+0,5 saniyedir. Gecikme botun engelidir: canlı konuma göre oynadığında her
+kaçağı saniyeler içinde yakalıyordu.
 
 **Bot Kaçak** (oyuncu avcı): insan kaçakla **tam bilgi eşitliğine** sahiptir.
 Tek girdisi, halka tamponundaki `ServerTs − 2000 ms` anına ait avcı
@@ -278,9 +289,23 @@ istemez; hat yine de her adımı denetler. Bunun için:
   bir tick botun sınırlarını hattınkiyle aynı biçimde değiştirir.
 - **Son çare: adımı kısaltır.** Hedef yine de arena dışına düşecekse adımı
   çembere kadar kısaltır; daha az hareket etmek her zaman meşrudur.
+- **Daralan arenayı önceden hesaba katar** (2026-12-01). Bot kaçak yukarıdaki
+  kuralları arenanın şimdiki yarıçapına göre değil, `R(t + ileri bakış)`
+  yarıçapına göre uygular; ileri bakış bir çeyrek dönüşün süresi artı bir
+  tick'tir (`π / (2·ω_max) + tick` ≈ 414 ms), ayrı bir ayar değildir.
+  Doğrulama `R(t)` ile yapılmaya devam eder. Gerekçe: merkezden başlayan
+  kaçak duvara dik gelir; şimdiki yarıçapa göre planladığında dönüşünü
+  bitirmeden arena üzerinden daralıp geçiyordu ve hat onu içeri itiyordu.
+  Daralma başlamadan önce `R(t + ileri bakış) = R(t)` olduğu için davranış
+  değişmez. İstemcinin kendi paketleri için yaptığının aynısıdır
+  (bölüm 3.5).
 
 Kabul ölçütü: iki tam yarılık bot maçında `bot_clamp == 0`; düzenli ve
-düzensiz tick'lerle, duran, kovalayan ve duvar boyunca kaçan insanla.
+düzensiz tick'lerle, duran, kovalayan ve duvar boyunca kaçan insanla. Ölçüt
+tek bir başlangıç fazıyla değil taramayla sınanır: 160 başlangıç kayması ×
+üç tick düzeni (40, 25/55, 10/70 ms) × üç insan davranışı, hepsinde sıfır.
+İleri bakış olmadan aynı tarama 25/55 ms düzeninde 160 kaymanın 50'sinde
+(duran avcı) ve 10'unda (duvarda dönen avcı) `clamp` veriyordu.
 
 ---
 
@@ -709,7 +734,7 @@ en fazla **1024 bayt**.
 | `pos` (gelen) | Client → Room | 25 Hz (40 ms) | `{"t":"pos","seq":142,"cts":173168,"x":120.4,"y":-45.2,"vx":180,"vy":-90}` | ~76 B |
 | `pos` (yayın) | Server → Room | 25 Hz (40 ms) | `{"t":"pos","from":"p_9f2a","sts":173168040,"x":120.4,"y":-45.2,"vx":180,"vy":-90}` | ~84 B |
 | `ping` / `pong` | Client ↔ Server | 0,5 Hz | `{"t":"ping","cts":173168}` | ~28 B |
-| `snap` | Server → Room | Olay bazlı | `{"t":"snap","state":"HALF_1_ACTIVE","sts":173168000,"rem_ms":45000,"r":500,"players":[{"id":"p_9f2a","name":"SwiftFox4821","role":"HUNTER","x":-225,"y":0,"theta":0,"connected":true}, …],"cfg":{…}}` | ~600 B |
+| `snap` | Server → Room | Olay bazlı | `{"t":"snap","state":"HALF_1_ACTIVE","sts":173168000,"rem_ms":45000,"r":500,"players":[{"id":"p_9f2a","name":"SwiftFox4821","role":"HUNTER","x":-450,"y":0,"theta":0,"connected":true}, …],"cfg":{…}}` | ~600 B |
 | `clamp` | Server → tek istemci | İhlalde, max 2,5 Hz | `{"t":"clamp","x":118.0,"y":-44.0,"theta":1.52}` | ~52 B |
 | `half_end` | Server → Room | 2 kez/maç | `{"t":"half_end","half":1,"reason":"CAPTURE","dur_ms":28400,"hunter":"p_9f2a","runner":"p_1b3c"}` | ~145 B |
 | `match_end` | Server → Room | 1 kez/maç | `{"t":"match_end","winner":"p_9f2a","is_draw":false,"ranked":true,"deltas":{"p_9f2a":61,"p_1b3c":5}}` | ~165 B |
@@ -911,6 +936,11 @@ ayarlanacaktır.
 | Bot görüş gecikmesi | 2000 ms | Bot kaçağın avcıyı gördüğü gecikme |
 | Işık izi gecikmesi | 2000 ms | İnsan kaçağın avcıyı gördüğü gecikme; istemcide uygulanır (bölüm 3.3), değeri `snap.cfg.trail_ms` ile gelir |
 | Bot duvar tamponu | 15 birim | Bot kaçağın duvara dönmeye başladığı mesafe: `V_kaçak / ω_max` + bu tampon (bölüm 1.5) |
+| Kaçağın başlangıç noktası | `(0, 0)` | Arenanın merkezi; her yöne 500 birim yer (bölüm 15) |
+| Avcının başlangıç noktası | `(−450, 0)` | Kaçaktan 450 birim; her oyuncu diğerine dönük başlar |
+| Bot avcı tepki gecikmesi | 350 ms | Bot avcının kaçağı gördüğü gecikme; botun engeli (bölüm 1.5, 15) |
+| Bot avcı öne nişanı | en fazla 0,5 sn | Kaçağın o kadar sonraki konumuna yönelir |
+| Bot kaçak ileri bakışı | `π / (2·ω_max) + tick` ≈ 414 ms | Türetilir, ayar değildir: daralan arenayı bu kadar önceden hesaba katar (bölüm 1.5) |
 | Baskı örnekleme aralığı | 200 ms | Beraberlik bozucu tick'i |
 | `clamp` bildirim aralığı | 400 ms | İstemciye kırpma uyarısı kısıtı |
 
@@ -1173,11 +1203,16 @@ reddeder.
 - **Tablo temizliği beş denemeden sonra bırakılır.** `PlayerDeleted`
   olayını işleyen tüketici beş kez üst üste başarısız olursa (Redis o kadar
   süre kapalıysa) olay bir daha teslim edilmez.
-- **Kaçak ilk saniyelerde yakalanabiliyor.** Başlangıç noktaları 450 birim
-  uzakta ve avcı 225 birim/sn: yerinden kıpırdamayan kaçağa 2,0 saniyede,
-  yani tam iz gecikmesi kadar sürede varılır. Senaryolu girdiyle oynanan bot
-  maçlarında kaçak 1,6–3,0 saniyede yakalandı. Sabitler oynanış testinde
-  ayarlanacaktır (bölüm 8); istemci yalnızca yarı başında harekete çağırır.
+- **Açılış ayarı bir modele dayanır.** 2026-12-01'e kadar bota karşı her
+  kaçak ilk 5 saniyede yakalanıyordu; başlangıç noktaları ve bot avcının
+  engeli bunun için değiştirildi (bölüm 15). Yeni ayarın dayandığı "hatalı
+  insan" modelinin parametreleri uydurmadır: simülasyon ayarların yönünü
+  gösterir, gerçek oyuncuların ne yapacağını değil. Bilinenler: yerinde duran
+  kaçak hâlâ 1,8 saniyede yakalanır; hata yapmayan kaçak (oyunun kendi kaçak
+  botu) yeni ayarda bota 45 saniye boyunca hiç yakalanmaz. Bilinmeyenler:
+  insanın avcı olduğu yarı (gerçekçi bir avcı simüle edilmedi; senaryolu
+  kovalayan avcı bot kaçağı eski ayarda da yeni ayarda da yakalayamıyor) ve
+  insan-insan maçında merkezden başlamanın etkisi.
 - **Hareket formülü iki dilde yazılıdır.** Go ve TypeScript uygulamalarını
   bir arada tutan şey altın vektör dosyasıdır (bölüm 3.5); vektörlerin
   kapsamadığı bir girdide ayrışma, oyunda `clamp` olarak görünür.
@@ -1274,3 +1309,67 @@ kararlar:
 replay arşivi, sohbet, profil düzenleme, kozmetik, başarımlar, ses, CDN'e
 taşıma, kopyalar arası relay. Bunlar README'nin Roadmap bölümüne yazılır,
 koda değil.
+
+---
+
+## 15. Oynanış Ayarı: Açılış (2026-12-01)
+
+**Sorun.** Bota karşı oynayan insan ilk yarıda kaçaktır ve ne yaparsa yapsın
+yaklaşık 3 saniyede yakalanıyordu. Neden: kaçak `(+225, 0)`'da, arkasındaki
+duvara 275 birim uzakta başlıyordu; duvara yaklaşık 1 saniyede varıyor, avcı
+ise oraya `(450 + 275 − 36) / 225 ≈ 3,06` saniyede ulaşıyordu. Kaçak avcıyı
+2 saniye geriden gördüğü için gelişini de göremiyordu. Başlangıçta hangi
+yöne baktığı sonucu değiştirmiyordu.
+
+**Ölçüm.** Karar bir simülasyonla verildi ve simülasyon kalıcı testtir
+(`internal/ghosttag/tuning_test.go`). Yarıları gerçek oda oynar: bot avcı
+odanın kendi tick'iyle, kaçağın paketleri insan paketlerinin girdiği yoldan,
+yakalama, daralma ve yarı sonu odanınkiyle. Modellenen yalnızca kaçaktır ve
+her kaçak modeli avcıyı insan gibi `trail_ms` geriden görür. Ağ, istemcinin
+tahmini ve insanın avcı olduğu yarı simülasyonda yoktur.
+
+"Hatalı insan" modeli (0,3–0,9 sn'de başlar, 0,25–0,4 sn'de bir karar
+verir, 25 dereceye kadar sapar, ara sıra duraksar), ayar başına 400 yarı:
+
+| Ayar | Medyan | 5 sn içinde yakalanan | 5–45 sn arası | Kurtulan |
+|---|---|---|---|---|
+| Eski ayar | 3,4 sn | %100 | %0 | %0 |
+| Eski noktalar, bot tepkisi 350 ms | 5,5 sn | %47 | %41 | %12 |
+| Eski noktalar, bot tepkisi 500 ms | 45+ sn | %15 | %32 | %53 |
+| Merkez, başka değişiklik yok | 4,3 sn | %100 | %0 | %0 |
+| Merkez, tepki 250 ms, öne nişan 0,25 sn | 12,9 sn | %17 | %75 | %9 |
+| **Merkez, tepki 350 ms, öne nişan 0,5 sn (seçilen)** | 15,3 sn | %17 | %66 | %17 |
+| Merkez, tepki 350 ms, öne nişan 0,25 sn | 19,6 sn | %14 | %63 | %23 |
+| Merkez, tepki 250 ms, öne nişan yok | 23,0 sn | %6 | %70 | %25 |
+
+Bot hızını %90 ya da %80'e düşürmek ve kaçağı merkezde başlatmak tek
+başlarına sonucu neredeyse değiştirmedi; en etkili tek ayar botun tepki
+gecikmesidir ve 250 ile 500 ms arasında çok diktir. Hata yapmayan kaçak için
+arası yoktur: oyunun kendi kaçak botu ya saniyeler içinde yakalanır ya hiç
+yakalanmaz; yayılmayı insanın hatası yaratır.
+
+**Kararlar**
+
+| Konu | Karar | Bölüm |
+|---|---|---|
+| Kaçağın başlangıç noktası | Merkez, `(0, 0)` (eski: `(+225, 0)`) | 1.2, 8 |
+| Avcının başlangıç noktası | `(−450, 0)` (eski: `(−225, 0)`) | 1.2, 8 |
+| Bot avcı tepki gecikmesi | 350 ms (eski: yok) | 1.5, 8 |
+| Bot avcı öne nişanı | En fazla 0,5 sn (eski: 1 sn) | 1.5, 8 |
+| Bot kaçak ileri bakışı | Daralan arenayı `π / (2·ω_max) + tick` önceden hesaba katar; duvar tamponu 15 birim olarak kalır | 1.5, 8 |
+| `bot_clamp == 0` ölçütü | Tek faz yerine faz taramasıyla sınanır | 1.5 |
+| Simülasyon | Kalıcı test; seçilen dağılımı bantlarla korur, eski ayarda sorunu yeniden üretir | — |
+
+Testin koruduğu bantlar (1000 yarı, tohumlu): ilk 5 saniyede yakalanan en
+fazla %25, medyan 8–30 sn, kurtulan %5–35. Ölçülen: medyan 16,3 sn, %15,1,
+%15,5. Aynı dosyadaki ikinci test eski ayarla en az %90'ın ilk 5 saniyede
+yakalandığını doğrular; o test geçmezse simülasyon artık sorunu göstermiyor
+demektir.
+
+Sonraki ayar kararı da ölçümle başlar: tam ızgara (başlangıç noktaları × bot
+tepkisi × öne nişan × avcı hızı, altı kaçak modeli) şu komutla basılır,
+yaklaşık 25 saniye sürer:
+
+```
+GHOSTTAG_SIM=1 go test -run TestTuningGrid -v ./internal/ghosttag/
+```
