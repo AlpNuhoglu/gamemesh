@@ -7,6 +7,7 @@
 [![CI](https://github.com/AlpNuhoglu/gamemesh/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AlpNuhoglu/gamemesh/actions/workflows/ci.yml)
 [![Live](https://img.shields.io/badge/live-api.gamemesh.app-2ea44f)](https://api.gamemesh.app/health)
 [![Status](https://img.shields.io/badge/status-status.gamemesh.app-2ea44f)](https://status.gamemesh.app)
+[![Play](https://img.shields.io/badge/play-Ghost%20Tag-ff8a3d)](https://api.gamemesh.app/play/)
 ![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/k3s-v1.35-326CE5?logo=kubernetes&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -28,6 +29,12 @@ Every push to `main` is tested, scanned, built for amd64 and arm64, and
 deployed to that endpoint within about seven minutes — with zero failed
 requests during the rollout, and an automatic rollback if the new release does
 not come up.
+
+A game runs on it: **[Ghost Tag](https://api.gamemesh.app/play/)**, a
+two-player chase in which the runner sees the hunter only as a trail two
+seconds old. Open the link and you are in a match, against another player or,
+after five seconds, the server's bot; there is nothing to install and no
+account to make ([design](docs/ghosttag-design-v3.1.md)).
 
 ---
 
