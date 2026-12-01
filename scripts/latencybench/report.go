@@ -91,7 +91,7 @@ type ghostReport struct {
 	// Clipped counts received positions that map to no message sent: the
 	// server corrected them. It must be 0.
 	Clipped   int         `json:"clipped"`
-	StepUnits float64     `json:"step_units"` // per message, along +y
+	StepUnits float64     `json:"step_units"` // per message, towards the centre (along +y from it)
 	PerPair   []ghostPair `json:"per_pair"`
 }
 
@@ -237,7 +237,7 @@ func (r *report) print(out io.Writer) error {
 	w.f("target  api=%s  ws=%s\n", r.Targets.API, r.Targets.WS)
 	payload := fmt.Sprintf("%dB", r.Params.PayloadBytes)
 	if r.Ghost != nil {
-		payload = fmt.Sprintf("pos (+%g units/msg along y)", r.Ghost.StepUnits)
+		payload = fmt.Sprintf("pos (%g units/msg towards the centre)", r.Ghost.StepUnits)
 	}
 	w.f("params  pairs=%d (formed %d)  samples=%d  warmup=%d  interval=%gms  payload=%s  grace=%gms\n",
 		r.Params.Pairs, r.PairsFormed, r.Params.Samples, r.Params.Warmup, r.Params.IntervalMs, payload, r.Params.GraceMs)

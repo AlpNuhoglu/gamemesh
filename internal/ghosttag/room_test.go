@@ -3,6 +3,7 @@ package ghosttag
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -142,8 +143,38 @@ func TestRoomWaitsForEveryoneThenCountsDown(t *testing.T) {
 	snap = h.out.lastSnap(t)
 	assert.Equal(t, 45000.0, snap["rem_ms"])
 	assert.Equal(t, 500.0, snap["r"])
-	assert.Equal(t, vec{-225, 0}, h.hunter().mot.pos)
-	assert.Equal(t, vec{225, 0}, h.runner().mot.pos)
+	assert.Equal(t, vec{-450, 0}, h.hunter().mot.pos)
+	assert.Equal(t, vec{0, 0}, h.runner().mot.pos)
+	assert.Equal(t, 0.0, h.hunter().mot.theta, "facing the runner")
+	assert.Equal(t, math.Pi, h.runner().mot.theta, "facing the hunter")
+}
+
+// TestSpawnPointsComeFromConfig: each role starts on its own point from
+// Config, facing the other, in both halves, whichever side of the other it
+// is on.
+func TestSpawnPointsComeFromConfig(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.RunnerSpawnX, cfg.HunterSpawnX = -100, 300
+	h := newHarness(t, cfg, "room-1", []string{"a", "b"}, "")
+	start := h.started()
+	for half := 1; half <= 2; half++ {
+		if half == 2 {
+			start = start.Add(cfg.THalf)
+			h.r.tick(start)
+			start = start.Add(cfg.TRoleSwap)
+			h.r.tick(start)
+			require.Equal(t, stateHalf2, h.r.state)
+		}
+		assert.Equal(t, vec{300, 0}, h.hunter().mot.pos, "half %d", half)
+		assert.Equal(t, vec{-100, 0}, h.runner().mot.pos, "half %d", half)
+		assert.Equal(t, math.Pi, h.hunter().mot.theta, "half %d: facing the runner", half)
+		assert.Equal(t, 0.0, h.runner().mot.theta, "half %d: facing the hunter", half)
+		for _, p := range h.r.players {
+			s, ok := p.hist.last()
+			require.True(t, ok)
+			assert.Equal(t, p.mot.pos, s.p, "half %d: the spawn is the ring's first sample", half)
+		}
+	}
 }
 
 // TestFirstHunterComesFromTheRoomID: the same room ID always gives the same
@@ -207,8 +238,8 @@ func TestRoleSwapResetsState(t *testing.T) {
 		assert.False(t, p.mot.hasPrev, p.id)
 		assert.Equal(t, 0, p.hist.len(), p.id)
 	}
-	assert.Equal(t, vec{-225, 0}, firstRunner.mot.pos, "the new hunter spawns on the hunter's point")
-	assert.Equal(t, vec{225, 0}, firstHunter.mot.pos)
+	assert.Equal(t, vec{-450, 0}, firstRunner.mot.pos, "the new hunter spawns on the hunter's point")
+	assert.Equal(t, vec{0, 0}, firstHunter.mot.pos)
 	assert.Equal(t, "ROLE_SWAP", h.out.lastSnap(t)["state"])
 
 	half2 := end.Add(h.cfg.TRoleSwap)
@@ -222,7 +253,7 @@ func TestRoleSwapResetsState(t *testing.T) {
 	// The first packet of the half, 1 s after it began, moves the new
 	// hunter at most 225·0.04 + the full slack of a new half, 25 = 34 units.
 	h.send(half2.Add(time.Second), firstRunner, 0, 0)
-	assert.InDelta(t, -225+34, firstRunner.mot.pos.X, 1e-9)
+	assert.InDelta(t, -450+34, firstRunner.mot.pos.X, 1e-9)
 }
 
 // TestReconnectResetsMotion: a player who drops and comes back within the
@@ -281,7 +312,7 @@ func TestGracePausesTheClockCaptureAndPressure(t *testing.T) {
 	// The hunter walks onto the absent runner's anchor: nothing happens.
 	posBefore := len(h.out.ofType("pos"))
 	h.walk(gone.Add(ms(40)), hunter, runner.mot.pos, 100)
-	assert.Equal(t, vec{-225, 0}, hunter.mot.pos)
+	assert.Equal(t, vec{-450, 0}, hunter.mot.pos)
 	assert.Len(t, h.out.ofType("pos"), posBefore)
 	assert.Empty(t, h.out.ofType("half_end"))
 
@@ -486,14 +517,14 @@ func TestSeqFilter(t *testing.T) {
 	h := twoPlayers(t)
 	start := h.started()
 	p := h.hunter()
-	h.r.handlePos(start.Add(ms(40)), p.id, posPacket{seq: 10, raw: vec{-215, 0}}, time.Time{})
-	h.r.handlePos(start.Add(ms(80)), p.id, posPacket{seq: 10, raw: vec{-205, 0}}, time.Time{})
-	h.r.handlePos(start.Add(ms(120)), p.id, posPacket{seq: 9, raw: vec{-205, 0}}, time.Time{})
-	assert.Equal(t, vec{-215, 0}, p.mot.pos)
+	h.r.handlePos(start.Add(ms(40)), p.id, posPacket{seq: 10, raw: vec{-440, 0}}, time.Time{})
+	h.r.handlePos(start.Add(ms(80)), p.id, posPacket{seq: 10, raw: vec{-430, 0}}, time.Time{})
+	h.r.handlePos(start.Add(ms(120)), p.id, posPacket{seq: 9, raw: vec{-430, 0}}, time.Time{})
+	assert.Equal(t, vec{-440, 0}, p.mot.pos)
 
 	h.r.setPresence(start.Add(ms(150)), p.id, true) // a second tab, or a reconnect
-	h.r.handlePos(start.Add(ms(160)), p.id, posPacket{seq: 1, raw: vec{-205, 0}}, time.Time{})
-	assert.InDelta(t, -205, p.mot.pos.X, 1e-9)
+	h.r.handlePos(start.Add(ms(160)), p.id, posPacket{seq: 1, raw: vec{-430, 0}}, time.Time{})
+	assert.InDelta(t, -430, p.mot.pos.X, 1e-9)
 }
 
 // TestPresenceSnap: a change goes to everyone; a notification that changes
@@ -563,7 +594,7 @@ func TestOutboundPosCarriesNoClientClaim(t *testing.T) {
 	assert.Equal(t, p.id, pos[0].who)
 	assert.Equal(t, map[string]any{
 		"t": "pos", "from": p.id, "sts": float64(h.r.sts(now)),
-		"x": -191.0, "y": 0.0, "vx": 225.0, "vy": 0.0,
+		"x": -416.0, "y": 0.0, "vx": 225.0, "vy": 0.0,
 	}, pos[0].body)
 }
 
