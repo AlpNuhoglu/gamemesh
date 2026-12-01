@@ -25,7 +25,14 @@ API=https://api.gamemesh.app
 # registers one: sign-up is not the smoke test's to check, and a broken
 # sign-up must not fail a deploy. Its password is the production
 # environment's secret SMOKE_PASSWORD; neither it nor the token is printed.
-export SMOKE_API=$API SMOKE_WS=wss://api.gamemesh.app SMOKE_USER=benchsmoke
+#
+# The account must not look like one the latency bench leaves behind (a
+# username that starts with "bench", an address under latencybench.invalid):
+# the player service's account sweep deletes those. It once did look like
+# one, and the release that turned the sweep on deleted it in the middle of
+# its own deploy (2026-12-01, docs/deployment.md). CI's lint job checks the
+# name here and the command that creates the account.
+export SMOKE_API=$API SMOKE_WS=wss://api.gamemesh.app SMOKE_USER=deploysmoke
 export SMOKE_PASSWORD=${SMOKE_PASSWORD:-}
 WS_SMOKE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ws_smoke.py"
 WORK=${RUNNER_TEMP:-$(mktemp -d)}/deploy
@@ -55,7 +62,7 @@ smoke_account_ok() {
   python3 "$WS_SMOKE" login || rc=$?
   case $rc in
     0) return 0 ;;
-    3) echo "::error::smoke account missing or wrong password: create benchsmoke by hand and set SMOKE_PASSWORD (docs/deployment.md)"; return 1 ;;
+    3) echo "::error::smoke account missing or wrong password: create ${SMOKE_USER} by hand and set SMOKE_PASSWORD (docs/deployment.md)"; return 1 ;;
     2) echo "::error::the WebSocket check is not configured (see above)"; return 1 ;;
     *) echo "::warning::could not log in as ${SMOKE_USER} before the deploy (see above); deploying anyway"; return 0 ;;
   esac
@@ -171,7 +178,7 @@ main() {
   echo
 
   if [ -z "$SMOKE_PASSWORD" ]; then
-    echo "::error::SMOKE_PASSWORD is not set: the production environment needs the benchsmoke account's password (docs/deployment.md); nothing was changed"; exit 1
+    echo "::error::SMOKE_PASSWORD is not set: the production environment needs the ${SMOKE_USER} account's password (docs/deployment.md); nothing was changed"; exit 1
   fi
   if ! images_exist "$SHA"; then
     echo "::error::images for ${SHA} are not published; nothing was changed"; exit 1
