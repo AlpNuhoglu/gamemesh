@@ -271,6 +271,61 @@ func TestRootWithoutAStatusPage(t *testing.T) {
 	assert.NotContains(t, got, "status_page")
 }
 
+// getRoot runs the gateway with the release flag as given and returns the
+// response to GET / with the given Accept header (redirects are not followed).
+func getRoot(t *testing.T, enabled bool, accept string) (*http.Response, []byte) {
+	t.Helper()
+	cfg := config.Load("gateway")
+	cfg.GameClientEnabled = enabled
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	RegisterRoutes(r, cfg, auth.NewTokenManager("gw-test-secret", time.Hour, "gamemesh"), nil, nil, zap.NewNop())
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/", nil)
+	require.NoError(t, err)
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp, body
+}
+
+const browserAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+
+func TestRootRedirectsABrowserToTheGame(t *testing.T) {
+	resp, _ := getRoot(t, true, browserAccept)
+	assert.Equal(t, http.StatusFound, resp.StatusCode)
+	assert.Equal(t, "/play/", resp.Header.Get("Location"))
+	assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+	assert.Contains(t, resp.Header.Values("Vary"), "Accept")
+}
+
+func TestRootStaysJSONForOthersWithTheFlagOn(t *testing.T) {
+	for _, accept := range []string{"*/*", "", "application/json", "text/html;q=0"} {
+		resp, body := getRoot(t, true, accept)
+		require.Equal(t, http.StatusOK, resp.StatusCode, accept)
+		assert.Contains(t, resp.Header.Values("Vary"), "Accept", accept)
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(body, &got), accept)
+		assert.Equal(t, "/play/", got["play"], accept)
+	}
+}
+
+func TestRootIsAlwaysJSONWithTheFlagOff(t *testing.T) {
+	resp, body := getRoot(t, false, browserAccept)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(body, &got))
+	assert.NotContains(t, got, "play")
+}
+
 // The root is one address, not a prefix: an unknown path is still a 404 and
 // reaches no upstream.
 func TestUnknownPathIsStillNotFound(t *testing.T) {

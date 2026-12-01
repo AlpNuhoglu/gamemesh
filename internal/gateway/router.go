@@ -27,6 +27,7 @@ type index struct {
 	Documentation string `json:"documentation"`
 	Source        string `json:"source"`
 	StatusPage    string `json:"status_page,omitempty"`
+	Play          string `json:"play,omitempty"`
 }
 
 // RegisterRoutes wires every public route to its upstream service.
@@ -58,8 +59,20 @@ func RegisterRoutes(r *gin.Engine, cfg *config.Config, tokens *auth.TokenManager
 	// The root: what this host is and where to go from here, for someone who
 	// opens the bare address (it answered 404). The same two facts /health
 	// gives, and links; nothing about dependencies or configuration.
+	//
+	// With the browser client on, a browser (Accept names text/html) is sent
+	// on to /play/. The redirect is temporary and uncached (302, no-store) so
+	// that, if the flag is turned off later, no browser keeps a remembered
+	// redirect to a page that no longer exists. Vary: Accept tells caches the
+	// answer depends on the header; curl (*/*) keeps getting the JSON.
 	r.GET("/", func(c *gin.Context) {
-		c.JSON(http.StatusOK, index{
+		c.Header("Vary", "Accept")
+		if cfg.GameClientEnabled && asksForHTML(c.GetHeader("Accept")) {
+			c.Header("Cache-Control", "no-store")
+			c.Redirect(http.StatusFound, "/play/")
+			return
+		}
+		idx := index{
 			Name:          "GameMesh API",
 			Version:       cfg.ServiceVersion,
 			Health:        "/health",
@@ -67,7 +80,11 @@ func RegisterRoutes(r *gin.Engine, cfg *config.Config, tokens *auth.TokenManager
 			Documentation: documentationURL,
 			Source:        sourceURL,
 			StatusPage:    cfg.StatusPageURL,
-		})
+		}
+		if cfg.GameClientEnabled {
+			idx.Play = "/play/"
+		}
+		c.JSON(http.StatusOK, idx)
 	})
 
 	v1 := r.Group("/api/v1")
