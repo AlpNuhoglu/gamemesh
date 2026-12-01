@@ -724,9 +724,13 @@ What the system does not do, or has not been shown to do, as of 2026-11-14.
 
 **Accounts**
 
-- **An account cannot be deleted:** there is no endpoint for it. Production
-  holds 44 accounts left by the latency measurement (`bench…@latencybench.invalid`)
-  and `benchsmoke`, which the deploy logs in as.
+- **Accounts are deleted only with the game's release flag on.** With
+  `GAME_CLIENT_ENABLED` a player can delete their own account
+  (`DELETE /api/v1/players/me`), and a sweep removes guest accounts idle for
+  30 days and the accounts the latency measurement left
+  (`bench…@latencybench.invalid`; production held 44 of them). Without the
+  flag there is no way to delete an account. `deploysmoke`, which the deploy
+  logs in as, is an ordinary account outside those names.
 - **Any logged-in player can submit any score for themselves.** The leaderboard
   trusts `POST /api/v1/score`; there is no game server to vouch for a result.
 

@@ -435,18 +435,41 @@ within 5 s, closes and logs out; five tries, 5 s apart. A release that breaks
 the upgrade, the token or session check, or the read or write loop of the
 WebSocket service is rolled back like any other failed deploy.
 
-It logs in as a fixed account, `benchsmoke`, which exists for nothing else and
+It logs in as a fixed account, `deploysmoke`, which exists for nothing else and
 which the admin creates once, by hand. The deploy never registers it: sign-up
 is not the smoke test's to check, and a broken sign-up must not fail a deploy.
 Its password is the `production` environment's secret `SMOKE_PASSWORD`: 8 to
 72 characters, printable ASCII, no space at either end.
 
 ```bash
-read -rs "PW?benchsmoke password: "; echo
-jq -n --arg p "$PW" '{username:"benchsmoke", email:"bench_smoke@latencybench.invalid", password:$p}' |
+read -rs "PW?deploysmoke password: "; echo
+jq -n --arg p "$PW" '{username:"deploysmoke", email:"deploysmoke@smoke.invalid", password:$p}' |
   curl -sS -X POST https://api.gamemesh.app/api/v1/auth/register -H 'Content-Type: application/json' -d @- | jq .username
 printf '%s' "$PW" | gh secret set SMOKE_PASSWORD --env production; unset PW
 ```
+
+The last line needs a GitHub token that may write the environment's secrets.
+Without one, set the secret in the browser instead: the repository's Settings,
+Environments, `production`, Environment secrets, `SMOKE_PASSWORD`. If the
+account is created again with the password the secret already holds, the
+secret needs no change.
+
+**The account must not look like a bench account.** The player service's
+account sweep deletes what the latency bench leaves behind, and knows those
+accounts by two marks: a username that starts with `bench` and an address
+under `latencybench.invalid`. The smoke account used to be `benchsmoke` with
+the address `bench_smoke@latencybench.invalid`, both marks. On 2026-12-01 the
+release that turned the sweep on deleted it in the middle of its own deploy:
+the rollouts finished, the WebSocket check could no longer log in, the deploy
+was marked failed and rolled back, and the rollback failed the same check for
+the same reason. Production kept serving on the previous version throughout.
+
+The account was then created again outside those names, which is why it is
+`deploysmoke` now. Nothing in the services knows about it; CI's lint job
+refuses a smoke account whose name starts with `bench` or whose creating
+command above uses a `latencybench.invalid` address. If a deploy ever ends
+with the smoke login refused (401) after a successful rollout, look first for
+what deleted or changed the account.
 
 Both are checked before the cluster is touched. With the secret empty, or the
 login refused, the deploy stops with `smoke account missing or wrong password`

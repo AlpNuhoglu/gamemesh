@@ -1074,6 +1074,17 @@ aynı yolu kullanır. İki kural:
 | Hareketsiz misafir | `is_guest` ve `last_seen_at`, `GUEST_RETENTION`'dan eski |
 | Bench hesabı | E-posta `%@latencybench.invalid` **ve** kullanıcı adı `bench%` **ve** 24 saatten eski (koşmakta olan bir ölçümün hesabı silinmesin) |
 
+**Kuralın canlıda neye uyduğu kontrol edilir.** Süpürme prod'da ilk
+çalıştığında (2026-12-01) deploy'un duman testi hesabını da sildi: hesap o
+gün `benchsmoke` adını ve `bench_smoke@latencybench.invalid` adresini, yani
+bench hesabının iki işaretini taşıyordu. Bayrağı açan deploy kendi duman
+testini geçemedi, geri dönüş de aynı testte takıldı; prod önceki sürümde
+hizmet vermeyi sürdürdü. Çözüm süpürmeye özel durum eklemek olmadı: servis
+deploy araçlarını bilmez. Hesap bench adlarının dışına taşındı
+(`deploysmoke`, `docs/deployment.md`) ve CI'ın `lint` işi duman testi
+hesabının bu iki işareti taşımadığını denetler. Çıkarılan ders: bir silme
+kuralı yazılırken, canlıda başka neyin o kurala uyduğu da sorulur.
+
 Her koşu en fazla `SWEEP_MAX_PER_RUN` hesap siler ve kural başına kaç hesap
 sildiğini loglar; bir hata tablonun tamamını silemez. Bench kuralı, prod
 ölçümlerinden kalan ve parolası saklanmadığı için giriş yapılamayan
