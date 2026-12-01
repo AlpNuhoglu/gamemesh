@@ -1072,7 +1072,16 @@ aynı yolu kullanır. İki kural:
 | Kural | Koşul |
 |---|---|
 | Hareketsiz misafir | `is_guest` ve `last_seen_at`, `GUEST_RETENTION`'dan eski |
-| Bench hesabı | E-posta `%@latencybench.invalid` **ve** kullanıcı adı `bench%` **ve** 24 saatten eski (koşmakta olan bir ölçümün hesabı silinmesin) |
+| Bench hesabı | E-posta `%@latencybench.invalid` **ve** kullanıcı adı `bench%` **ve** 24 saatten eski (koşmakta olan bir ölçümün hesabı silinmesin) **ve** kullanıcı adı `benchsmoke` değil |
+
+**`benchsmoke` hariçtir.** Deploy'un duman testi bu hesapla giriş yapar
+(`docs/deployment.md`) ve hesap bench hesabının iki işaretini de taşır.
+Süpürme prod'da ilk çalıştığında (2026-12-01) bu hesabı sildi: bayrağı açan
+deploy kendi duman testini geçemedi, geri dönüş de aynı testte takıldı; prod
+önceki sürümde hizmet vermeyi sürdürdü. Kural artık hesabı adıyla dışarıda
+bırakır ve bir test bu adın deploy betiğindekiyle aynı kaldığını denetler.
+Çıkarılan ders: bir silme kuralı yazılırken, kuralın canlıda başka neye
+uyduğu da (burada: deploy'un kendi hesabı) kontrol edilir.
 
 Her koşu en fazla `SWEEP_MAX_PER_RUN` hesap siler ve kural başına kaç hesap
 sildiğini loglar; bir hata tablonun tamamını silemez. Bench kuralı, prod
