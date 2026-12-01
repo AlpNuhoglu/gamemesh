@@ -21,6 +21,16 @@ What the host is, for someone who opens the bare address:
 ```
 `status_page` is there only where `STATUS_PAGE_URL` is set (production).
 
+When the browser client is enabled (`GAME_CLIENT_ENABLED`), the index also
+carries `"play": "/play/"`, and a browser that opens the bare address is sent
+on to the game: if `Accept` lists `text/html` (with a `q` above 0), the answer
+is `302 Found` with `Location: /play/`, `Cache-Control: no-store` and no body.
+The redirect is temporary and uncached on purpose, so a browser never keeps
+a redirect to a page that is gone if the flag is turned off. `*/*` and
+`text/*` do not count as asking for HTML, so curl and other tools keep getting
+the JSON above. Every answer from `/` carries `Vary: Accept`. With the client
+disabled, everyone gets the JSON and there is no `play` field.
+
 ### GET /health
 `200 { "status": "ok", "version": "<commit>" }`: the gateway serves, and
 which commit it runs. Nothing about its dependencies; see "Operational
