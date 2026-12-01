@@ -6,7 +6,9 @@
 # Traefik ignored this Ingress silently, no address and every request a 404.
 # Only these paths are public. The gateway also serves /livez, /readyz and
 # /metrics, which stay inside the cluster. The root is Exact: "/" as a
-# Prefix would route every path, those three included.
+# Prefix would route every path, those three included. /play is a Prefix,
+# which matches by path element: /play and everything under /play/, not
+# /playground.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -36,6 +38,16 @@ spec:
                 port:
                   number: 8080
           - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 8080
+          # The Ghost Tag browser client, embedded in the gateway and served
+          # only while GAME_CLIENT_ENABLED is on (config.env). The gateway
+          # answers three routes under it and 404 for anything else.
+          - path: /play
             pathType: Prefix
             backend:
               service:
