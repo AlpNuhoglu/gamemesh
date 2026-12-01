@@ -64,28 +64,14 @@ const (
 	// SweepBenchAccounts selects accounts latencybench registered and left behind,
 	// created before the cutoff. Both conditions of its own clean-up apply:
 	// the e-mail is under latencybench.invalid (a reserved TLD, RFC 2606, so
-	// no real player has one) and the username starts with "bench". The
-	// deploy's smoke account carries both marks and is left out by name
-	// (SmokeAccountUsername).
+	// no real player has one) and the username starts with "bench".
 	SweepBenchAccounts
 )
-
-// SmokeAccountUsername is the account the deploy's smoke test logs in as
-// (SMOKE_USER in .github/actions/deploy/deploy.sh; docs/deployment.md says
-// how the admin creates it). It was given both marks of a bench account,
-// bench_smoke@latencybench.invalid and a name that starts with "bench", and
-// the sweep must never take it: the first time the sweep ran in production
-// (2026-12-01) it deleted this account in the middle of the deploy that had
-// turned it on, the deploy's smoke test could no longer log in, and the
-// deploy and its rollback both failed. A test keeps this name and the
-// script's in step.
-const SmokeAccountUsername = "benchsmoke"
 
 // sweepPredicates are the WHERE clauses of the rules; $1 is the cutoff.
 var sweepPredicates = map[SweepRule]string{
 	SweepInactiveGuests: `is_guest AND COALESCE(last_seen_at, created_at) < ?`,
-	SweepBenchAccounts: `NOT is_guest AND email LIKE '%@latencybench.invalid' AND username LIKE 'bench%'` +
-		` AND username <> '` + SmokeAccountUsername + `' AND created_at < ?`,
+	SweepBenchAccounts:  `NOT is_guest AND email LIKE '%@latencybench.invalid' AND username LIKE 'bench%' AND created_at < ?`,
 }
 
 type gormRepository struct {

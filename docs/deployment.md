@@ -448,24 +448,6 @@ jq -n --arg p "$PW" '{username:"benchsmoke", email:"bench_smoke@latencybench.inv
 printf '%s' "$PW" | gh secret set SMOKE_PASSWORD --env production; unset PW
 ```
 
-**The account sweep leaves this account alone, by name.** `benchsmoke` has
-both marks of a bench account (the address under `latencybench.invalid`, the
-name starting with `bench`), and the player service's sweep deletes bench
-accounts once they are a day old. The sweep's rule excludes this one username
-(`SmokeAccountUsername` in `internal/player/repository.go`), and a test fails
-if that name and `SMOKE_USER` in `deploy.sh` ever differ. To rename the smoke
-account, change both in one commit.
-
-It was not always so. On 2026-12-01 the release that turned the sweep on
-deleted `benchsmoke` during its own deploy: the rollouts finished, the
-WebSocket check could no longer log in, the deploy was marked failed and
-rolled back, and the rollback failed the same check for the same reason.
-Production kept serving on the previous version throughout. If a deploy ever
-ends with `login as benchsmoke refused (401)` after a successful rollout,
-look for what deleted the account before anything else; then create it again
-with the command above (the existing `SMOKE_PASSWORD` can be reused by typing
-it at the prompt) and run the deploy again.
-
 Both are checked before the cluster is touched. With the secret empty, or the
 login refused, the deploy stops with `smoke account missing or wrong password`
 and changes nothing. (The API answers 401 for a missing account and for a

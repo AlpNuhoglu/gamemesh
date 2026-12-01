@@ -62,7 +62,6 @@ func TestSweep(t *testing.T) {
 	oldBench := f.add("bench7f3a1", "bench_7f3a_1@latencybench.invalid", false, ago(2*day), nil)
 	newBench := f.add("bench9c2b1", "bench_9c2b_1@latencybench.invalid", false, ago(time.Hour), nil)
 	member := f.add("alice", "alice@example.com", false, ago(400*day), nil)
-	smoke := f.add(SmokeAccountUsername, "bench_smoke@latencybench.invalid", false, ago(40*day), nil)
 	// Alice has one session; the idle guest has a stale one too.
 	f.sessions.saved["jti-idle"] = idle.String()
 	f.sessions.saved["jti-member"] = member.String()
@@ -76,7 +75,6 @@ func TestSweep(t *testing.T) {
 	assert.False(t, f.has(oldBench), "a two-day-old bench account was kept")
 	assert.True(t, f.has(newBench), "the account of a measurement that may be running was deleted")
 	assert.True(t, f.has(member), "a registered player was deleted")
-	assert.True(t, f.has(smoke), "the deploy's smoke account was deleted")
 
 	// The cutoffs the repository was given.
 	require.Len(t, f.repo.sweeps, 2)

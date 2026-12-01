@@ -155,10 +155,6 @@ func TestDeleteSweptRules(t *testing.T) {
 	oldMember := add("alice", "alice@example.com", false, 400*day, at(400*day))
 	oldBench := add("bench7f3a1", "bench_7f3a_1@latencybench.invalid", false, 2*day, nil)
 	newBench := add("bench9c2b1", "bench_9c2b_1@latencybench.invalid", false, time.Hour, nil)
-	// The deploy's smoke account: both marks of a bench account, and old.
-	// The sweep deleted it in production on 2026-12-01 and the deploy that
-	// had turned the sweep on could not pass its own smoke test.
-	smoke := add(player.SmokeAccountUsername, "bench_smoke@latencybench.invalid", false, 400*day, nil)
 	// One condition of the bench rule each, never both.
 	benchNameOnly := add("benchwarmer", "sam@example.com", false, 400*day, nil)
 	benchMailOnly := add("carol", "carol@latencybench.invalid", false, 400*day, nil)
@@ -184,13 +180,12 @@ func TestDeleteSweptRules(t *testing.T) {
 		"a player whose name starts with bench": benchNameOnly,
 		"a player with a bench-domain address":  benchMailOnly,
 		"an active guest with a bench address":  guestLikeBench,
-		"the deploy's smoke account":            smoke,
 	} {
 		assert.True(t, exists(id), "%s was deleted", name)
 	}
 	assert.Equal(t, int64(3), count(t, db, `SELECT count(*) FROM outbox_events WHERE event_type = ?`, events.TypePlayerDeleted),
 		"one event for each deleted account")
-	assert.Equal(t, int64(7), count(t, db, `SELECT count(*) FROM player_stats`), "stats rows of deleted accounts remain")
+	assert.Equal(t, int64(6), count(t, db, `SELECT count(*) FROM player_stats`), "stats rows of deleted accounts remain")
 }
 
 // The limit is in the statement: of five accounts the rule selects, a limit

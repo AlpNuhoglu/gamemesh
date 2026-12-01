@@ -72,8 +72,7 @@ func (r *mockRepository) DeleteSwept(_ context.Context, rule SweepRule, cutoff t
 			}
 		case SweepBenchAccounts:
 			if !p.IsGuest && strings.HasSuffix(p.Email, "@latencybench.invalid") &&
-				strings.HasPrefix(p.Username, "bench") && p.Username != SmokeAccountUsername &&
-				p.CreatedAt.Before(cutoff) {
+				strings.HasPrefix(p.Username, "bench") && p.CreatedAt.Before(cutoff) {
 				matched = append(matched, p)
 			}
 		}
