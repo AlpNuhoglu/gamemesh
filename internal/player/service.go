@@ -95,11 +95,13 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (*Player, erro
 // is how it renews its token. What it gets back is again a guest's token:
 // the short lifetime and the guest claim follow the account, not the route.
 // With guest accounts off, a guest account cannot log in.
+//
+// The identifier is a username, an e-mail address or a player id. A guest
+// renews by its id: its name can change, and a renewal that named the account
+// by a name it no longer has would be refused, which the client could only
+// read as "the account is gone".
 func (s *Service) Login(ctx context.Context, identifier, password string) (*Session, error) {
-	p, err := s.repo.GetByUsername(ctx, identifier)
-	if errors.Is(err, ErrNotFound) {
-		p, err = s.repo.GetByEmail(ctx, identifier)
-	}
+	p, err := s.findForLogin(ctx, identifier)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, ErrInvalidCredentials
@@ -128,6 +130,31 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (*Sess
 	s.log.Info("player logged in", zap.String("player_id", p.ID.String()))
 	return &Session{Token: issued.Token, ExpiresAt: issued.ExpiresAt, Player: p}, nil
 }
+
+// findForLogin is the account an identifier names, or ErrNotFound.
+//
+// A player id is accepted in its canonical form only: 36 characters, with
+// the hyphens. A string of that form cannot be a username (longer than a
+// username may be, and a username has no hyphen) nor an e-mail address (no
+// "@"), so it names an account by id and nothing else; no account can be
+// reached, or hidden, by registering a name that looks like someone's id.
+// The other spellings uuid.Parse accepts are not ids here: 32 hex digits
+// without hyphens is a possible username.
+func (s *Service) findForLogin(ctx context.Context, identifier string) (*Player, error) {
+	if len(identifier) == canonicalUUIDLen {
+		if id, err := uuid.Parse(identifier); err == nil {
+			return s.repo.GetByID(ctx, id)
+		}
+	}
+	p, err := s.repo.GetByUsername(ctx, identifier)
+	if errors.Is(err, ErrNotFound) {
+		p, err = s.repo.GetByEmail(ctx, identifier)
+	}
+	return p, err
+}
+
+// canonicalUUIDLen is the length of "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx".
+const canonicalUUIDLen = 36
 
 // Logout revokes the session for the given JTI.
 // Logout revokes the session and announces it so open WebSocket connections
