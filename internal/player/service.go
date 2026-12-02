@@ -55,7 +55,19 @@ type RegisterInput struct {
 }
 
 // Register creates a player with default stats and a bcrypt-hashed password.
+//
+// A registered name is a name a person chose, and registration is open, so
+// the blocklist, the reserved names and the case-insensitive uniqueness of
+// chosen names apply here too: otherwise whoever was refused a name on a
+// rename would register it instead. The shape stays registration's own (3 to
+// 32, the handler's binding).
 func (s *Service) Register(ctx context.Context, in RegisterInput) (*Player, error) {
+	if err := checkNameAllowed(in.Username); err != nil {
+		return nil, err
+	}
+	if err := s.nameIsFree(ctx, in.Username, uuid.Nil); err != nil {
+		return nil, err
+	}
 	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
 		return nil, err
@@ -265,6 +277,9 @@ func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInpu
 		if err := checkChosenName(*in.Username); err != nil {
 			return nil, err
 		}
+		if err := s.nameIsFree(ctx, *in.Username, p.ID); err != nil {
+			return nil, err
+		}
 		updated.Username = *in.Username
 	}
 	if readdress {
@@ -282,4 +297,18 @@ func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInpu
 		return nil, err
 	}
 	return &updated, nil
+}
+
+// nameIsFree answers ErrDuplicate when another player has the name in any
+// letter case. A player's own name does not stand in their way: changing
+// only its case is a rename like any other.
+func (s *Service) nameIsFree(ctx context.Context, name string, self uuid.UUID) error {
+	taken, err := s.repo.UsernameTaken(ctx, name, self)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return ErrDuplicate
+	}
+	return nil
 }

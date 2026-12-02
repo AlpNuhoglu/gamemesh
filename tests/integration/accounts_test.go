@@ -157,6 +157,36 @@ func TestProfileUpdateWritesOnlyTheProfile(t *testing.T) {
 	assert.Equal(t, int64(1), count(t, db, `SELECT count(*) FROM outbox_events WHERE event_type = ?`, events.TypePlayerUpdated))
 }
 
+// A username is taken in every letter case, by anyone but the player the
+// question is asked for. (The column's own constraint is case-sensitive: the
+// two names below can both be stored, which is why the check exists.)
+func TestUsernameTakenIgnoresCase(t *testing.T) {
+	db := startPostgres(t)
+	repo := newRepo(db)
+	ctx := context.Background()
+
+	fox := &player.Player{Username: "SwiftFox", Email: "fox@example.com", PasswordHash: "hash"}
+	require.NoError(t, repo.Create(ctx, fox))
+	taken := func(name string, except uuid.UUID) bool {
+		got, err := repo.UsernameTaken(ctx, name, except)
+		require.NoError(t, err)
+		return got
+	}
+
+	for _, name := range []string{"SwiftFox", "swiftfox", "SWIFTFOX", "sWiFtFoX"} {
+		assert.True(t, taken(name, uuid.Nil), name)
+		assert.True(t, taken(name, uuid.New()), "for another player: %s", name)
+		assert.False(t, taken(name, fox.ID), "for the player who has it: %s", name)
+	}
+	for _, name := range []string{"SwiftFo", "SwiftFox1", "wiftFox", "Swift_ox", "Swift%", "%", ""} {
+		assert.False(t, taken(name, uuid.Nil), "%q", name)
+	}
+
+	// The constraint alone lets the look-alike in.
+	require.NoError(t, repo.Create(ctx, &player.Player{Username: "swiftfox", Email: "other@example.com", PasswordHash: "hash"}))
+	assert.True(t, taken("SwiftFox", fox.ID), "the look-alike that got in is not seen")
+}
+
 // The rewrite of a guest secret's hash is a compare-and-set: it happens only
 // for a guest's row that still holds the hash the caller verified.
 func TestReplaceGuestSecretHash(t *testing.T) {

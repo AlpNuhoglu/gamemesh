@@ -29,6 +29,7 @@ type mockRepository struct {
 	createErr  error
 	sweepErr   error
 	rehashErr  error
+	takenErr   error
 	// rehashes counts the ReplaceGuestSecretHash calls.
 	rehashes int
 	// sweeps records each DeleteSwept call; swept, when set, is told too.
@@ -139,6 +140,18 @@ func (r *mockRepository) GetByUsername(_ context.Context, username string) (*Pla
 		}
 	}
 	return nil, ErrNotFound
+}
+
+func (r *mockRepository) UsernameTaken(_ context.Context, username string, except uuid.UUID) (bool, error) {
+	if r.takenErr != nil {
+		return false, r.takenErr
+	}
+	for _, p := range r.players {
+		if p.ID != except && strings.EqualFold(p.Username, username) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r *mockRepository) GetByEmail(_ context.Context, email string) (*Player, error) {
