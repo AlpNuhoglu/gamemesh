@@ -4,11 +4,13 @@
 #
 # Multi-stage and multi-arch. The build stage always runs on the builder's own
 # platform (--platform=$BUILDPLATFORM) and Go cross-compiles for the target
-# via GOOS/GOARCH, so an amd64 image built on an arm64 Mac needs no CPU
-# emulation; the final stage has no RUN step for the same reason. CGO stays
-# off: the static binary runs on Alpine's musl, a glibc-linked one would not
-# start. Final image ~40 MB (≈32 MB binary on ≈9 MB Alpine), with busybox
-# wget for container healthchecks.
+# via GOOS/GOARCH, so the compile of an amd64 image on an arm64 Mac needs no
+# CPU emulation. The final stage is kept free of RUN steps for the same
+# reason; the one it has now is the package floor explained above it, and it
+# is the only step of a build that runs emulated. CGO stays off: the static
+# binary runs on Alpine's musl, a glibc-linked one would not start. Final
+# image ~40 MB (≈32 MB binary on ≈9 MB Alpine), with busybox wget for
+# container healthchecks.
 #
 # Both bases are pinned by digest as well as tag: a tag can be republished
 # with other contents, the digest cannot. Each is the multi-platform index
@@ -71,6 +73,20 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -o /out/service "./cmd/$SERVICE"
 
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+# Fixes Alpine has published as packages but not yet as a base image: 3.24.4
+# is still the newest alpine:3.24 and ships busybox 1.37.0-r31 and OpenSSL
+# 3.5.9-r0, which the image scan fails on (CVE-2026-140044, CVE-2026-124709,
+# CVE-2026-107494; red since the nightly scan of 2026-12-01). busybox-binsh
+# follows busybox. Floors, not `apk upgrade`: the build cache keys on this
+# line, so an unchanged `apk upgrade` would be answered from a cached layer
+# and take nothing new, and a floor the index cannot meet fails the build
+# instead of passing with the old package. The step costs 7 MB an image (the
+# replaced files stay in the base layer). Delete it when the base image's
+# digest moves to one that already has these versions: the stage then runs
+# nothing again.
+RUN apk add --no-cache \
+      'busybox>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+      'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 COPY --from=build /out/service /service
 # Numeric, so Kubernetes' runAsNonRoot can verify the user is not root; no
 # passwd entry is needed for a static binary.
