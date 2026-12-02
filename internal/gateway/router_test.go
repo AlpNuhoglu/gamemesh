@@ -326,6 +326,29 @@ func TestRootIsAlwaysJSONWithTheFlagOff(t *testing.T) {
 	assert.NotContains(t, got, "play")
 }
 
+// The CORS middleware answers a request that names an Origin with
+// "Vary: Origin". The root's own "Vary: Accept" must join it, not replace it:
+// with either one missing, a shared cache may hand one caller another's answer.
+func TestRootKeepsTheVaryOfTheCORSMiddleware(t *testing.T) {
+	cfg := config.Load("gateway")
+	cfg.GameClientEnabled = true
+	origins, err := middleware.ParseOrigins([]string{"https://allowed.example.com"})
+	require.NoError(t, err)
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(middleware.CORS(origins))
+	RegisterRoutes(r, cfg, auth.NewTokenManager("gw-test-secret", time.Hour, "gamemesh"), nil, nil, zap.NewNop())
+
+	for _, accept := range []string{browserAccept, "*/*"} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Origin", "https://allowed.example.com")
+		req.Header.Set("Accept", accept)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.ElementsMatch(t, []string{"Origin", "Accept"}, w.Header().Values("Vary"), accept)
+	}
+}
+
 // The root is one address, not a prefix: an unknown path is still a 404 and
 // reaches no upstream.
 func TestUnknownPathIsStillNotFound(t *testing.T) {

@@ -64,9 +64,10 @@ func RegisterRoutes(r *gin.Engine, cfg *config.Config, tokens *auth.TokenManager
 	// on to /play/. The redirect is temporary and uncached (302, no-store) so
 	// that, if the flag is turned off later, no browser keeps a remembered
 	// redirect to a page that no longer exists. Vary: Accept tells caches the
-	// answer depends on the header; curl (*/*) keeps getting the JSON.
+	// answer depends on the header; curl (*/*) keeps getting the JSON. Vary is
+	// added, not set: the CORS middleware may have put "Origin" there already.
 	r.GET("/", func(c *gin.Context) {
-		c.Header("Vary", "Accept")
+		c.Writer.Header().Add("Vary", "Accept")
 		if cfg.GameClientEnabled && asksForHTML(c.GetHeader("Accept")) {
 			c.Header("Cache-Control", "no-store")
 			c.Redirect(http.StatusFound, "/play/")

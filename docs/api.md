@@ -24,7 +24,8 @@ What the host is, for someone who opens the bare address:
 When the browser client is enabled (`GAME_CLIENT_ENABLED`), the index also
 carries `"play": "/play/"`, and a browser that opens the bare address is sent
 on to the game: if `Accept` lists `text/html` (with a `q` above 0), the answer
-is `302 Found` with `Location: /play/`, `Cache-Control: no-store` and no body.
+is `302 Found` with `Location: /play/` and `Cache-Control: no-store` (the body
+is a one-line HTML link, for a client that does not follow redirects).
 The redirect is temporary and uncached on purpose, so a browser never keeps
 a redirect to a page that is gone if the flag is turned off. `*/*` and
 `text/*` do not count as asking for HTML, so curl and other tools keep getting

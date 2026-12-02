@@ -17,7 +17,7 @@ func asksForHTML(accept string) bool {
 		}
 		q := 1.0
 		for _, p := range parts[1:] {
-			k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+			k, v, ok := strings.Cut(p, "=")
 			if ok && strings.EqualFold(strings.TrimSpace(k), "q") {
 				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
 					q = f
