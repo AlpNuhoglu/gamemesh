@@ -2,7 +2,7 @@
 
 **Sürüm:** v3.1 (kesinleşmiş spesifikasyon; 2026-11-16 uygulama kararları
 bölüm 13'te, 2026-11-22 istemci adımının kararları bölüm 14'te, 2026-12-01
-açılış ayarı bölüm 15'te)
+açılış ayarı bölüm 15'te, 2026-12-02 ad ve kimlik kararları bölüm 16'da)
 **Proje:** GameMesh — Faz 3 demo istemcisi
 
 ---
@@ -492,7 +492,10 @@ kimliği `localStorage`'da saklanır: oyuncu kimliği, ad, token ve yenileme
 sırrı. Gerekçe telemetridir: D1 dönüş metriği ancak oyuncu ertesi gün aynı
 `player_id` ile dönerse ölçülebilir (bölüm 5).
 
-Token 2 saat yaşar. İstemci onu **sessizce** yeniler:
+Token 2 saat yaşar. İstemci onu **sessizce** yeniler. Yenileme, saklanan
+**oyuncu kimliği** ve sırla yapılır, adla değil (2026-12-02, bölüm 16): ad
+artık değişebildiği için ada bağlı bir yenileme, adını değiştiren oyuncunun
+hesabını kaybetmesi demekti.
 
 | Durum | İstemcinin yaptığı |
 |---|---|
@@ -501,6 +504,19 @@ Token 2 saat yaşar. İstemci onu **sessizce** yeniler:
 | WebSocket `1008` ile kapandı (`token expired`, `session revoked`) | Sırla yeniler, yeniden bağlanır, odadaysa yeniden katılır |
 | Yenileme `401` döndü (hesap silinmiş ya da süpürülmüş) | Saklanan kimliği atar, yeni misafir hesabı alır |
 | WebSocket `1001` ile kapandı (sunucu kapanıyor) | Rastgele gecikmeyle yeniden bağlanır |
+| Oyuncu adını değiştirdi | Saklanan adı günceller, sırla yeniler, WebSocket'i yeni token'la yeniden açar |
+
+**Ad token'ın içindedir.** Maçta görünen ad, WebSocket bağlantısının
+token'ındaki `username` iddiasından gelir. Ad değişince eski token eski adı
+taşımaya devam eder; bu yüzden istemci ad değişikliğinin hemen ardından
+token'ını yeniler ve bağlantıyı yeniden açar. Ad yalnızca maç dışında
+değiştirilir (bölüm 3.7).
+
+**Her girişte aynı oyuncu.** Aynı tarayıcı profilinden dönen oyuncu aynı
+hesabı ve aynı adı bulur: kimlik `localStorage`'da durur, token eskimişse
+sırla yenilenir. Hesap, `GUEST_RETENTION` (30 gün) boyunca hiç token almazsa
+süpürülür; ondan sonra dönen oyuncu yeni bir misafirdir. Depoyu silen ya da
+başka bir tarayıcıya geçen oyuncu da öyle.
 
 **İki sekme, tek kimlik.** Kimlik tarayıcı profilinin deposunda durduğu için
 aynı profilin iki sekmesi aynı misafirdir; her biri kendi maçına girer. İki
@@ -523,6 +539,25 @@ kurulum, kayıt veya açıklama olmadan oynayabilmelidir.
 
 Akış: WebSocket açılır → `POST /queue` (`mode: ghosttag`) → `MatchFound`
 → `join` → `snap`. Maç sonunda "tekrar oyna" aynı akışı kuyruktan başlatır.
+
+**Oyuncu adını görür ve isterse değiştirir (2026-12-02).** Ad üst şeritte
+ve "eşleşme aranıyor" ekranında yazar; bot maçında da. Arenada karakterin
+altındaki etiket "you" olarak kalır: orada soru "hangisi benim"dir, "adım
+ne" değil. Adın yanındaki küçük düzenleme düğmesi yalnızca maç dışındaki
+ekranlarda vardır (eşleşme aranıyor, maç sonu).
+
+- **Yolu uzatmaz.** Zorunlu alan, maç öncesi form ya da onay adımı yoktur.
+  Hiçbir şeye dokunmayan oyuncu üretilen adla, bugünkü sürede oynar.
+- **Arama ekranında düzenleme kuyruğu bekletir.** Düzenleme açılınca
+  istemci kuyruktan çıkar; kaydedince ya da vazgeçince yeniden girer. Sebep:
+  ad değişikliği token yenilemesi ve yeni bir WebSocket ister, `MatchFound`
+  ise en-fazla-bir-kez iletilir (bölüm 11); kuyruktayken yeniden bağlanan
+  istemci eşleşmesini kaçırabilirdi. Eşleşme düzenleme açılmadan hemen önce
+  bulunmuşsa maç başlar ve düzenleme kapanır.
+- **Reddedilen ad yerinde söylenir.** Kurala uymayan, alınmış ya da izin
+  verilmeyen ad ve saatlik sınırın dolması, alanın altında tek cümleyle
+  yazılır; oyuncu eski adıyla oynamaya devam eder. Kurallar bölüm 9,
+  Not C'dedir.
 
 **Yarı başında tek işaret.** Kaçak ilk 2 saniyede hareket eden bir şey
 görmez (bölüm 3.3) ve yerinde durursa o sürede yakalanır (bölüm 11). Geri
@@ -664,12 +699,23 @@ seri kayıpsız devreder. Misafirler puan yazar ve tabloda görünür.
 `player:stats`'ın `name` alanına işlenir. Ad, WebSocket bağlantısının
 JWT'sindeki `username` iddiasından gelir; oyun paketi adı yalnızca taşır.
 
+**Ad değişince tablo da değişir (2026-12-02).** Tablo adı `player:stats`'tan
+okur; oraya ad yalnızca maç sonucu yazılırken girdiği için bir ad
+değişikliği tabloya kendiliğinden ulaşmazdı. Player servisi her profil
+değişikliğinde outbox'a `PlayerUpdated` yazar; leaderboard servisinin oyuncu
+olaylarını dinleyen tüketicisi (bugüne kadar yalnızca `PlayerDeleted`'i
+işliyordu) bu olayda `name` alanını günceller. **Yalnızca kayıt zaten
+varsa:** hiç puanlı maç oynamamış oyuncu için `player:stats` yaratılmaz.
+Varlık kontrolü ve yazma tek atomik adımdır; aksi halde araya giren bir
+hesap silme, silinmiş oyuncuya yalnızca addan oluşan bir kayıt bırakırdı.
+
 **Okuma uç noktası.** `GET /api/v1/leaderboard/ghosttag` (herkese açık),
 `board=daily|alltime` (varsayılan `alltime`) ve `limit` (varsayılan 10, en
 fazla 50) ile. Adı hiç yazılmamış oyuncu `Player` olarak görünür. Her satır **yalnızca ad, puan ve
-sıra** taşır: oyuncu kimliği, e-posta ve tarih dönmez. Misafir adlarını
-sunucu ürettiği için kişisel veri değildir; kayıtlı bir oyuncunun kullanıcı
-adı ise tabloya girdiğinde herkese açık olur. Bu bilinçli bir sonuçtur.
+sıra** taşır: oyuncu kimliği, e-posta ve tarih dönmez. Tablodaki ad artık
+bir insanın yazdığı bir ad olabilir (misafir de adını değiştirebilir,
+bölüm 9 Not C); oyuncunun seçtiği ad tabloya girdiğinde herkese açık olur.
+Bu bilinçli bir sonuçtur ve ad denetiminin sınırları bölüm 11'dedir.
 
 **Hesap silinince** oyuncunun tablo kayıtları ve `player:stats` anahtarı da
 silinir (bölüm 9, Not C).
@@ -1035,14 +1081,14 @@ hesaptır; ayrı bir kimlik sistemi yoktur.
 
 | Konu | Karar |
 |---|---|
-| Ad | Sunucu üretir (`SwiftFox4821` biçimi: iki kelime listesi ve dört rakam). Oyuncu ad giremez ve misafirken değiştiremez; küfür denetimi diye bir iş doğmaz |
-| Sır | 32 bayt `crypto/rand`, dolgusuz base64url (43 karakter; bcrypt'in 72 bayt sınırının altında). bcrypt'li hâli `password_hash` sütununa yazılır, düz hâli yalnızca oluşturma cevabında bir kez döner |
+| Ad | Sunucu üretir (`SwiftFox4821` biçimi: iki kelime listesi ve dört rakam) ve oyuncu hemen oynar. İsteyen sonradan değiştirir (2026-12-02, aşağıda "Ad değiştirme"); hesap açılırken ad sorulmaz |
+| Sır | 32 bayt `crypto/rand`, dolgusuz base64url (43 karakter; bcrypt'in 72 bayt sınırının altında). bcrypt'li hâli `password_hash` sütununa yazılır, düz hâli yalnızca oluşturma cevabında bir kez döner. Özet en düşük bcrypt maliyetiyle alınır (2026-12-02, aşağıda) |
 | E-posta | Yok. Sütun boş bırakılamadığı için ayrılmış bir adres yazılır: `<player_id>@guest.invalid` (`.invalid`, RFC 2606) |
 | Token | 2 saat (`JWT_GUEST_EXPIRY`), `guest: true` iddiası. Oturum kaydı aynı süreyle Redis'te |
-| Yenileme | Mevcut `POST /auth/login`, kullanıcı adı ve sırla. Hesap misafirse cevap yine 2 saatlik misafir token'ıdır. Yeni doğrulama kodu yazılmaz |
+| Yenileme | Mevcut `POST /auth/login`, oyuncu kimliği ve sırla (2026-12-02'ye kadar kullanıcı adı ve sırla; o yol da çalışmaya devam eder). Hesap misafirse cevap yine 2 saatlik misafir token'ıdır. Yeni doğrulama kodu yazılmaz |
 | Hareket | `last_seen_at`, her token alımında güncellenir |
 | Oluşturma sınırı | IP başına saatlik token bucket (`GUEST_CREATE_PER_HOUR`), gateway'de; aşılırsa `429` |
-| Misafirin yapamadığı | `PUT /players/:id` (ad ve e-posta) ve `POST /score`: gateway `guest` iddiasıyla `403` döner. Ad değişikliğini player servisi de `is_guest` satırı için reddeder; yetkili olan veritabanıdır, iddia erken rettir |
+| Misafirin yapamadığı | E-posta vermek ve `POST /score`. `POST /score`'u gateway `guest` iddiasıyla `403` ile keser. `PUT /players/:id` misafire açıktır ama yalnızca ad için: gövdesinde e-posta olan isteği player servisi `is_guest` satırı için `403` ile reddeder; yetkili olan veritabanıdır, token'daki iddia değil |
 | Skor | Misafirler Ghost Tag puanı yazar ve tabloda görünür (bölüm 4) |
 
 **Neden kısa token, uzun sır.** Token, WebSocket adresinde sorgu parametresi
@@ -1051,11 +1097,91 @@ Sır yalnızca `POST` gövdesinde gider. 30 günlük bir misafir token'ı daha
 basitti ama aynı adreste dolaşırdı; ayrı bir yenileme token'ı akışı ise
 kaçınılan yeni koddu.
 
-**bcrypt burada gereğinden pahalıdır.** Sır yüksek entropili ve rastgeledir,
-yavaşlatmaya ihtiyacı yoktur. Mevcut giriş yolunu yeniden kullanmak için
-kabul edildi. Yenileme hacmi bir gün sorun olursa ayar düğmesi burasıdır:
-misafir sırrı için hızlı bir özet (ör. SHA-256) ve sabit zamanlı
-karşılaştırma.
+**Misafir sırrı en düşük bcrypt maliyetiyle özetlenir (2026-12-02).** Sır
+256 bit rastgeledir; yavaşlatılacak bir tahmin yoktur. İlk sürüm onu
+parolalarla aynı maliyetle (12) özetliyordu ve bunun bedeli yayından sonra
+göründü: iki tarayıcı oyuna girdiğinde durum sayfasındaki gateway gecikme
+paneli p95 900 ms, p99 980 ms gösterdi. O panel gateway'in HTTP isteklerini
+ölçer, maç trafiğini değil; yavaş olan istek `POST /api/v1/auth/guest` idi.
+
+| Ölçüm (yerel, M4 Pro, CPU sınırı yok) | Maliyet 12 | Maliyet 4 |
+|---|---|---|
+| Sırrın özetlenmesi (hesap açma) | 187 ms | 0,7 ms |
+| Sırrın doğrulanması (her yenileme) | 183 ms | ölçülmedi; özetlemeyle aynı iş |
+
+Prod'da player pod'u 0,5 CPU ile sınırlıdır; aynı iş orada 0,5–1 sn
+kovasına düşer. Prod'daki süre doğrudan ölçülmedi: paneldeki 900/980 ms
+kova enterpolasyonudur. Değişiklikten sonra bakılacak sorgu:
+
+```
+histogram_quantile(0.95, sum by (le, path) (rate(gamemesh_http_request_duration_seconds_bucket{service="gateway"}[5m])))
+```
+
+- Misafir sırrı `bcrypt.MinCost` (4) ile özetlenir. **Kayıtlı kullanıcının
+  parolası maliyet 12'de kalır.**
+- Giriş kodu değişmez: bcrypt maliyeti özetin içinden okur. Maliyet 12 ile
+  özetlenmiş eski misafir sırları çalışmaya devam eder.
+- Eski özet ilk başarılı girişte düşük maliyetle yeniden yazılır; yalnızca
+  misafir satırında ve yalnızca özetin maliyeti en düşükten yüksekse. Yazma
+  başarısız olursa giriş yine başarılıdır; bir sonraki girişte yeniden
+  denenir. Bunu yapmamak, bugünkü misafirlerin her yenilemede eski bedeli
+  süpürülene kadar ödemesi demekti.
+- Yeni doğrulama kodu yine yazılmadı: SHA-256 ve sabit zamanlı karşılaştırma
+  daha hızlı olurdu ama ikinci bir doğrulama yolu demekti; en düşük
+  maliyetli bcrypt aynı yolu kullanır ve bedeli zaten milisaniyenin altına
+  indirir.
+
+**Ad değiştirme (2026-12-02).** `PUT /api/v1/players/:id`, gövdede
+`username`. Kayıtlı hesap için eskiden beri vardı; artık misafire de açık.
+Hesap açılırken ad yine üretilir: bu, oyuncunun yoluna adım eklemeden ona
+sonradan seçme hakkı verir.
+
+| Konu | Kural |
+|---|---|
+| Karakterler | Yalnızca ASCII harf ve rakam (`a–z`, `A–Z`, `0–9`) |
+| Uzunluk | 3–16. Yalnızca oyuncunun **seçtiği** ada uygulanır; üretilen adlar 17 karaktere çıkabilir (`PatientUrchin1234`) ve geçerlidir |
+| Yasaklı kelimeler | Küçük bir Türkçe ve İngilizce liste, büyük-küçük harf ayırmadan. Açık kelimeler adın herhangi bir yerinde, kısa ve başka kelimelerin içinde geçebilenler yalnızca adın tamamı olarak aranır. Harf yerine yazılan rakamlar (`0 1 3 4 5 7`) harfe çevrilerek de bakılır |
+| Ayrılmış adlar | `Bot` (botun maçta görünen adı), `Player` (tabloda adsız oyuncunun yer tutucusu), `you` (arenadaki etiket) ve yönetici izlenimi veren adlar (`admin`, `moderator`, `gamemesh` ve benzerleri) |
+| Tekillik | Büyük-küçük harf ayırmadan: `SwiftFox` varken `swiftfox` alınamaz. Kontrol uygulamada yapılır; veritabanı kısıtı büyük-küçük harfe duyarlı kalır (bölüm 11) |
+| Sıklık | Hesap başına saatte en fazla 3 değişiklik (`RENAME_PER_HOUR`); aşılırsa `429`. Yalnızca gerçekleşen değişiklik sayılır; reddedilen deneme ve aynı adın yeniden gönderilmesi sayılmaz. Sayaç Redis'tedir; Redis'e ulaşılamazsa değişiklik yapılmaz (`503`) |
+| Misafir ve e-posta | Misafir yalnızca adını değiştirir. Gövdesinde `email` olan misafir isteği, ad da içerse bütünüyle reddedilir (`403`) |
+| Cevaplar | `200` yeni profil; `400` kurala uymayan ad; `403` misafirin e-postası ya da başkasının profili; `409` alınmış ad; `429` saatlik sınır |
+
+Nerede uygulanır:
+
+| Yol | Uygulanan |
+|---|---|
+| `PUT /players/:id` ile ad değişikliği, misafir ve kayıtlı hesap | Kuralların tamamı |
+| `POST /auth/register` | Yasaklı kelimeler, ayrılmış adlar ve büyük-küçük harf ayırmayan tekillik. Uzunluk eskisi gibi 3–32 kalır (bench hesapları ve eski API bozulmasın) |
+| `POST /auth/guest` (üretilen ad) | Hiçbiri; kelime listeleri zaten elle seçilmiştir. Bir test, üretilebilecek hiçbir adın yasaklı listeye takılmadığını doğrular |
+
+Kayıt da denetlenir, çünkü kayıt herkese açıktır ve e-posta doğrulaması
+yoktur: kurallar yalnızca ad değiştirmeye konsaydı, isteyen tek istekle
+`Bot` ya da küfürlü bir adla kayıt olup tabloya girerdi. Var olan satırlara
+dokunulmaz; kurallar yazma anında uygulanır.
+
+Ayrılmış adlar listesinde **deploy'un duman testi hesabının adı yoktur.**
+Servis deploy araçlarını bilmez (yukarıda, "Kuralın canlıda neye uyduğu
+kontrol edilir"). Hesap var oldukça adı alınmıştır ve büyük-küçük harf
+ayırmayan tekillik türevlerini de kapatır; hesap yokken adın alınabilmesi
+bölüm 11'de yazılıdır.
+
+**Ad değişikliği oturumları iptal etmez.** Değişiklikten önce alınmış bir
+token süresi dolana kadar eski adı taşır (misafirde en fazla 2 saat). Kendi
+istemcimiz değişikliğin ardından token'ını yeniler (bölüm 3.6); başka bir
+sekme ya da başka bir istemci eski adla görünmeye devam edebilir (bölüm 11).
+Sunucu "maç dışında" koşulunu denetlemez: bir odadaki ad odaya katılırken
+token'dan alınır ve maç boyunca değişmez, dolayısıyla maç ortasında API'den
+yapılan bir değişiklik o maçı etkilemez.
+
+**Oyuncu kimliğiyle giriş.** `POST /auth/login`'in `identifier` alanı
+kullanıcı adı ve e-postanın yanında oyuncu kimliğini de kabul eder; yalnızca
+36 karakterlik standart UUID yazımıyla. O yazım bir kullanıcı adı olamaz
+(tire içerir ve 32 karakterden uzundur) ve bir e-posta olamaz (`@` yoktur),
+dolayısıyla hangi hesabın kastedildiği belirsiz kalmaz. Olmayan kimlik ile
+yanlış sır aynı `401`'i alır. Bütün hesaplar için geçerlidir; oyuncu
+kimliği zaten gizli değildir (maçta rakibe görünür) ve tek başına hiçbir
+şey açmaz.
 
 **Hesap silme.** `DELETE /api/v1/players/me`, kayıtlı ve misafir hesap için
 aynıdır. Tek veritabanı işleminde satır (istatistikleriyle) silinir ve
@@ -1123,6 +1249,21 @@ Ters koruma: bayrak açık ama istemci gömülü değilse (Node aşaması
 çalışmadan derlenmiş bir gateway) servis üretim ortamında başlamayı
 reddeder.
 
+**Kök adres oyuna götürür (2026-12-02).** `https://api.gamemesh.app/`
+tarayıcıyla açılınca oyuncu `/play/`'e yönlenir; adresi elle yazan ya da
+bağlantının sonunu silen biri JSON'la karşılaşmaz.
+
+| Konu | Karar |
+|---|---|
+| Kim yönlenir | `Accept` başlığında `text/html` isteyen (tarayıcılar). `*/*` gönderen `curl` gibi araçlar ve başlıksız istekler bugünkü JSON özetini almaya devam eder |
+| Nasıl | `302`, `Location: /play/`, `Cache-Control: no-store`, `Vary: Accept`. Geçicidir: bayrak kapanırsa tarayıcıda hatırlanmış bir yönlendirme kalmaz |
+| Bayrak kapalıyken | Herkes JSON alır; yönlendirme yoktur |
+| JSON özeti | Bayrak açıkken oyunun yolunu da taşır (`play`) |
+| Ingress | Değişmez: `/` zaten `Exact` olarak gateway'e gider |
+
+Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
+(`/health`, `/api/v1/…` ve `/ws` kullanırlar); yönlendirme onları etkilemez.
+
 ---
 
 ## 10. v1 Kapsamı
@@ -1130,7 +1271,7 @@ reddeder.
 | v1 kapsamında | v1 dışında |
 |---|---|
 | Tek mod: 1v1, iki yarılı, rol değişimli | İkinci mod, harita seçimi, zorluk seviyesi |
-| Misafir JWT ile tek tıkla anında giriş | E-posta/şifre kaydı, profil düzenleme |
+| Misafir JWT ile tek tıkla anında giriş; isteyen adını değiştirir (2026-12-02) | E-posta/şifre kaydı, addan öte profil düzenleme |
 | 5 sn matchmaking + bulunamazsa doğrulamalı asimetrik bot | Geçmiş insan maçlarının Ghost replay arşivi |
 | Sunucu yön/hız doğrulaması + `R(t)` arena daralması | Sunucu-istemci reconciliation, geçmiş geri sarma |
 | Masaüstü (fare/klavye) + mobil (yüzer thumbstick) | Özel oda kurma, arkadaş davet linki |
@@ -1227,6 +1368,44 @@ reddeder.
 - **Hareket formülü iki dilde yazılıdır.** Go ve TypeScript uygulamalarını
   bir arada tutan şey altın vektör dosyasıdır (bölüm 3.5); vektörlerin
   kapsamadığı bir girdide ayrışma, oyunda `clamp` olarak görünür.
+- **Ad denetimi atlatılabilir ve bir adı sıfırlayacak araç yoktur.**
+  Yasaklı kelime listesi küçüktür ve bilerek öyledir (bölüm 9, Not C):
+  araya harf koymak, kelimeyi bölmek, listede olmayan bir dil ya da yazım
+  kullanmak onu geçer. Uygunsuz bir ad tabloya girdiğinde onu elle
+  değiştirecek ya da sıfırlayacak bir yönetim aracı yoktur; yapılabilecek
+  tek şey hesabın silinmesidir, o da prod veritabanına elle dokunmak
+  demektir. Denetim yalnızca yazma anında çalışır; kurallardan önce var olan
+  adlara dokunulmaz.
+- **Türkçe harfli ad seçilemez.** Adlar yalnızca ASCII harf ve rakamdır:
+  `Cagri` olur, `Çağrı` olmaz. Karşılığında benzer görünen harflerle taklit
+  (Kiril `а`) ve `ı`/`İ` büyük-küçük harf sorunu doğmaz.
+- **Büyük-küçük harf ayırmayan tekillik bir uygulama kontrolüdür.**
+  Veritabanı kısıtı büyük-küçük harfe duyarlı kalır; aynı anda gelen iki
+  istek `SwiftFox` ve `swiftfox` adlarını birlikte alabilir. Kısıtı
+  veritabanına taşımak, prod'da yalnızca harf büyüklüğüyle ayrılan iki ad
+  varsa başarısız olacak bir şema değişikliğidir ve prod veritabanına
+  bakılmadan bilinemez; o yüzden yapılmadı. Kontrol dizin kullanmaz
+  (`lower(username)` karşılaştırması tabloyu tarar); bugünkü tablo boyutunda
+  sorun değildir.
+- **Eski oturum eski adı taşır.** Ad değişikliği oturumları iptal etmez;
+  değişiklikten önce alınmış bir token süresi dolana kadar (misafirde 2
+  saat, kayıtlı hesapta `JWT_EXPIRY`) eski adla maça girer. O oturumla biten
+  puanlı bir maç eski adı `player:stats`'a geri yazar; tablo, oyuncunun yeni
+  token'la oynadığı ilk puanlı maça kadar eski adı gösterir. Kendi
+  istemcimiz ad değişince token'ını yenilediği için bu, aynı hesabı iki
+  sekmede ya da başka bir istemciyle kullanan oyuncunun durumudur.
+- **Ad değiştirme sınırı hesaba bağlıdır, kişiye değil.** Yeni bir misafir
+  hesabı yeni bir hak demektir; onu sınırlayan, IP başına saatlik hesap açma
+  sınırıdır (`GUEST_CREATE_PER_HOUR`).
+- **Art arda iki ad değişikliği tabloya ters sırada ulaşabilir.**
+  `PlayerUpdated` olayları birden fazla işçiyle (`EVENT_WORKERS`, 8)
+  tüketilir ve tüketici sırayı gözetmez; art arda yapılan iki değişiklikten
+  eskisi tabloda kalabilir. Oyuncunun bir sonraki puanlı maçı doğru adı
+  yazar.
+- **Duman testi hesabının adı korunmuyor.** Hesap var oldukça adı ve
+  harf büyüklüğü türevleri alınamaz. Hesap silinmişse adı herkes alabilir
+  (kayıtla bugün de alınabiliyordu) ve deploy, hesap başka bir adla yeniden
+  kurulana kadar duman testini geçemez (`docs/deployment.md`).
 
 ---
 
@@ -1289,8 +1468,8 @@ kararlar:
 |---|---|---|
 | Teknoloji | Çatısız TypeScript + Canvas, Vite; durum `requestAnimationFrame` döngüsünde; HUD düz DOM | 3.5 |
 | Yer | Aynı depo; build çıktısı gateway'e `embed.FS` ile gömülür | 9 Not D |
-| Misafir kimliği | Tek çağrı; 2 saatlik `guest: true` token; ad sunucudan; IP başına saatlik sınır | 9 Not C |
-| Yenileme | Sunucunun ürettiği sır ve mevcut `POST /auth/login`; sır dolgusuz base64url, bcrypt'li saklanır | 9 Not C |
+| Misafir kimliği | Tek çağrı; 2 saatlik `guest: true` token; ad sunucudan (bölüm 16 ile değişti: üretilir, isteyen değiştirir); IP başına saatlik sınır | 9 Not C |
+| Yenileme | Sunucunun ürettiği sır ve mevcut `POST /auth/login`; sır dolgusuz base64url, bcrypt'li saklanır (bölüm 16: oyuncu kimliğiyle, en düşük maliyetle) | 9 Not C |
 | Kimliğin saklanması | Token ve sır `localStorage`'da; D1 ölçümü için | 3.6, 5 |
 | Sessiz yenileme | `401` ve `1008`'de, ayrıca maç dışında süre bitmeden | 3.6 |
 | Sabitler | `snap.cfg` ile sunucudan; istemciye gömülmez. Liste, yerel tahminin ve `R(t)`'nin ihtiyacını kapsar | 3.5, 6 |
@@ -1317,7 +1496,8 @@ kararlar:
 | Sekmeye özel kimlik | `?guest=tab`, yalnızca yerel deneme için | 3.6 |
 
 **Kapsam dışı:** ikinci oyun modu, özel oda ve davet bağlantısı, Ghost
-replay arşivi, sohbet, profil düzenleme, kozmetik, başarımlar, ses, CDN'e
+replay arşivi, sohbet, profil düzenleme (ad değiştirme bölüm 16 ile kapsama
+girdi), kozmetik, başarımlar, ses, CDN'e
 taşıma, kopyalar arası relay. Bunlar README'nin Roadmap bölümüne yazılır,
 koda değil.
 
@@ -1384,3 +1564,52 @@ yaklaşık 25 saniye sürer:
 ```
 GHOSTTAG_SIM=1 go test -run TestTuningGrid -v ./internal/ghosttag/
 ```
+
+---
+
+## 16. Ad ve Kimlik Kararları (2026-12-02)
+
+**Sorun.** Yayından sonra oyuncu kendi adını hiçbir yerde görmüyordu:
+karakterin altında "you" yazıyor, üretilen ad yalnızca puanlı maçtan sonra
+tabloda çıkıyor, bot maçı puansız olduğu için hiç çıkmıyordu. İstenen: ad
+üretilmeye devam etsin ve oyuncu hemen oynasın; isteyen değiştirsin; ad her
+yerde görünsün ve her girişte hatırlansın; kök adres oyuna götürsün. Kabul
+ölçütü aynıdır (bölüm 3.7) ve ad değiştirme o yolu uzatmaz.
+
+Bu adımın arkasına saklanacağı bir yayın bayrağı yoktur: oyun yayındadır
+ve `main`'e giren her parça prod'a çıkar. Sunucu değişiklikleri bu yüzden
+yayındaki istemciyle uyumludur (kullanıcı adıyla yenileme çalışmaya devam
+eder) ve istemci değişikliği sunucununkinden sonra girer.
+
+**Kararlar**
+
+| Konu | Karar | Bölüm |
+|---|---|---|
+| Ad | Üretilir, isteyen değiştirir. Bölüm 14'teki "adı sunucu üretir, oyuncu giremez" kararı bu kadarıyla değişti | 9 Not C |
+| Misafirin değiştirebildiği | Yalnızca ad; e-posta misafire kapalı kalır. `POST /score` da | 9 Not C |
+| Ad kuralı | ASCII harf ve rakam, 3–16; yalnızca seçilen ada | 9 Not C |
+| Yasaklı kelimeler | Küçük bir Türkçe ve İngilizce liste; atlatılabileceği bilinerek | 9 Not C, 11 |
+| Ayrılmış adlar | `Bot`, `Player`, `you` ve yönetici izlenimi verenler; duman testi hesabının adı koda yazılmaz | 9 Not C, 11 |
+| Tekillik | Büyük-küçük harf ayırmadan, uygulamada | 9 Not C, 11 |
+| Kuralların kapsamı | Ad değişikliğinde tamamı (misafir ve kayıtlı); kayıtta yasaklı kelimeler, ayrılmış adlar ve tekillik, uzunluk 3–32 kalır | 9 Not C |
+| Değiştirme sıklığı | Hesap başına saatte 3; aşılırsa `429`. Yoksa ad, tabloya yazı yazma aracına dönüşür | 9 Not C |
+| Yenileme | Oyuncu kimliği ve sırla; kullanıcı adıyla giriş de çalışır | 3.6, 9 Not C |
+| Ad değişince | İstemci token'ını yeniler ve WebSocket'i yeniden açar; oturumlar iptal edilmez | 3.6, 9 Not C |
+| Ne zaman | Yalnızca maç dışında; arama ekranında düzenleme kuyruğu bekletir | 3.7 |
+| Adın görünmesi | Üst şeritte ve arama ekranında, bot maçında da; arenadaki etiket "you" kalır | 3.7 |
+| Tablo | `PlayerUpdated` ile; yalnızca istatistik kaydı varsa | 4 |
+| Misafir sırrı | En düşük bcrypt maliyetiyle özetlenir; parolalar maliyet 12'de kalır; eski özet ilk girişte yeniden yazılır | 9 Not C |
+| Kök adres | Tarayıcı `302` ile `/play/`'e; araçlar JSON alır; bayrak kapalıyken herkes JSON | 9 Not D |
+
+**Sıra.** Dört ayrı değişiklik, hiçbiri bir diğerinin üstüne kurulmadan:
+bu doküman; sunucunun kimlik yolu (ad değişikliği, kurallar, sıklık sınırı,
+oyuncu kimliğiyle giriş, sırrın özeti, tabloda adın güncellenmesi); kök
+adres; istemci (adın gösterilmesi, düzenleme, yenilemenin oyuncu kimliğine
+taşınması). İstemci, sunucu değişikliği prod'a girdikten sonra açılır:
+yenilemesini oyuncu kimliğiyle yapan bir istemci, onu henüz tanımayan bir
+sunucudan `401` alır ve oyuncusunu yeni bir misafir sanardı.
+
+**Bilerek yapılmayanlar.** Adı elle sıfırlayan bir yönetim aracı; Türkçe
+harfli adlar; tekilliği veritabanında zorlayan kısıt; ad değişince
+oturumların iptali; "maç dışında" koşulunun sunucuda denetlenmesi. Her
+birinin sonucu bölüm 11'de yazılıdır.
