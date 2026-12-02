@@ -92,7 +92,7 @@ func (h *Handler) register(c *gin.Context) {
 }
 
 type loginRequest struct {
-	// Identifier accepts username or email.
+	// Identifier accepts a username, an e-mail address or a player id.
 	Identifier string `json:"identifier" binding:"required,max=255"`
 	Password   string `json:"password" binding:"required,max=72"`
 }
