@@ -237,6 +237,11 @@ type UpdateInput struct {
 }
 
 // UpdateProfile applies partial updates to a player's own profile.
+//
+// A new username follows the rules for chosen names (namepolicy.go). A
+// request that changes nothing (the name the player already has, or no
+// field at all) is answered with the profile as it is: nothing is written
+// and no event is sent.
 func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInput) (*Player, error) {
 	p, err := s.repo.GetByID(ctx, id)
 	if err != nil {
@@ -248,22 +253,32 @@ func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInpu
 	if p.IsGuest {
 		return nil, ErrGuestProfile
 	}
-	if in.Username != nil {
-		p.Username = *in.Username
+	rename := in.Username != nil && *in.Username != p.Username
+	readdress := in.Email != nil && *in.Email != p.Email
+	if !rename && !readdress {
+		return p, nil
 	}
-	if in.Email != nil {
-		p.Email = *in.Email
+	// The row is changed on a copy: a refused change leaves p as it was read.
+	updated := *p
+	if rename {
+		if err := checkChosenName(*in.Username); err != nil {
+			return nil, err
+		}
+		updated.Username = *in.Username
+	}
+	if readdress {
+		updated.Email = *in.Email
 	}
 	e, err := events.New(events.TypePlayerUpdated, events.PlayerUpdatedPayload{
-		PlayerID: p.ID.String(),
-		Username: p.Username,
-		Email:    p.Email,
+		PlayerID: updated.ID.String(),
+		Username: updated.Username,
+		Email:    updated.Email,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.UpdateWithOutbox(ctx, p, e, events.TopicPlayer); err != nil {
+	if err := s.repo.UpdateWithOutbox(ctx, &updated, e, events.TopicPlayer); err != nil {
 		return nil, err
 	}
-	return p, nil
+	return &updated, nil
 }
