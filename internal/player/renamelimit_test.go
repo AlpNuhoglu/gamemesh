@@ -219,10 +219,12 @@ func TestARenameThatFailedToWriteIsGivenBack(t *testing.T) {
 	f, alice, _ := limitedFixture(t)
 	working := f.svc.repo
 	f.svc.repo = failingUpdates{mockRepository: f.repo, err: ErrDuplicate} // lost the race for the name
+	before := len(f.repo.events)
 	for i := 0; i < 5; i++ {
 		_, err := rename(f, alice, "Alicia")
 		require.ErrorIs(t, err, ErrDuplicate)
 	}
+	assertNotRenamed(t, f, alice, "alice", before)
 	f.svc.repo = working
 	for _, name := range []string{"Alice1", "Alice2", "Alice3"} {
 		_, err := rename(f, alice, name)

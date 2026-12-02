@@ -35,6 +35,8 @@ func TestBlockedAndReservedNames(t *testing.T) {
 		"sh1t", "5h17", "b1tch", "s1kt1r", "0r0spu", "p0rn",
 		// whole-name words, with and without digits around them
 		"sik", "SIK", "s1k", "sik123", "123sik", "got", "amk", "AMK1", "ass", "a55", "sex", "s3x", "sex69", "nazi",
+		// both disguises at once: digits for letters, and digits around
+		"b0t1", "pl4yer7", "s1k99", "7Y0U7",
 		// the names the game shows
 		"Bot", "bot", "BOT", "B0t", "bot1", "Bot2026", "Player", "PLAYER", "player42", "pl4yer", "you", "You", "Y0U", "guest",
 		// names that look like they speak for the game
