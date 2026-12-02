@@ -113,6 +113,7 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (*Sess
 		if s.guestTTL <= 0 {
 			return nil, ErrInvalidCredentials
 		}
+		s.cheapenGuestHash(ctx, p, password)
 		return s.guestSession(ctx, p, true)
 	}
 

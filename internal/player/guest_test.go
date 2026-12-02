@@ -396,9 +396,83 @@ func TestAGuestHashedAtThePasswordCostStillLogsIn(t *testing.T) {
 	require.NoError(t, err)
 	asOldGuest(t, f, guest)
 
+	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret+"x")
+	assert.ErrorIs(t, err, ErrInvalidCredentials)
 	session, err := f.svc.Login(ctx, guest.Player.Username, guest.Secret)
 	require.NoError(t, err)
 	assert.Equal(t, guest.Player.ID, session.Player.ID)
+}
+
+func storedCost(t *testing.T, f *guestFixture, guest *GuestSession) int {
+	t.Helper()
+	stored, err := f.repo.GetByID(context.Background(), guest.Player.ID)
+	require.NoError(t, err)
+	cost, err := auth.HashCost(stored.PasswordHash)
+	require.NoError(t, err)
+	return cost
+}
+
+// The first successful login of such a guest rewrites its hash at the lowest
+// cost, so it stops paying the old price. A refused login rewrites nothing,
+// the secret keeps working afterwards, and a hash that is already cheap is
+// left alone.
+func TestLoginCheapensAnOldGuestHash(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	old := asOldGuest(t, f, guest)
+
 	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret+"x")
-	assert.ErrorIs(t, err, ErrInvalidCredentials)
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	assert.Equal(t, 12, storedCost(t, f, guest), "a refused login rewrote the hash")
+	assert.Zero(t, f.repo.rehashes)
+
+	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret)
+	require.NoError(t, err)
+	assert.Equal(t, 4, storedCost(t, f, guest), "the hash was not rewritten at the lowest cost")
+	stored, err := f.repo.GetByID(ctx, guest.Player.ID)
+	require.NoError(t, err)
+	assert.NotEqual(t, old, stored.PasswordHash)
+	assert.True(t, auth.CheckPassword(stored.PasswordHash, guest.Secret), "the new hash is not the secret's")
+	assert.False(t, auth.CheckPassword(stored.PasswordHash, guest.Secret+"x"))
+
+	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret)
+	require.NoError(t, err, "the secret stopped working after the rewrite")
+	assert.Equal(t, 1, f.repo.rehashes, "a hash that is already cheap was rewritten again")
+}
+
+// A registered player's password hash is never touched by a login, whatever
+// its cost: the rewrite is for guests only.
+func TestLoginNeverRewritesAPasswordHash(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+	member, err := f.svc.Register(ctx, RegisterInput{Username: "alice", Email: "alice@example.com", Password: "password123"})
+	require.NoError(t, err)
+	hash := member.PasswordHash
+
+	_, err = f.svc.Login(ctx, "alice", "password123")
+	require.NoError(t, err)
+	stored, err := f.repo.GetByID(ctx, member.ID)
+	require.NoError(t, err)
+	assert.Equal(t, hash, stored.PasswordHash)
+	assert.Zero(t, f.repo.rehashes)
+}
+
+// The rewrite is best effort: a guest whose hash could not be rewritten is
+// logged in all the same, with the old hash still in place.
+func TestLoginSurvivesAFailedHashRewrite(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	old := asOldGuest(t, f, guest)
+
+	f.repo.rehashErr = errors.New("database down")
+	session, err := f.svc.Login(ctx, guest.Player.Username, guest.Secret)
+	require.NoError(t, err)
+	assert.NotEmpty(t, session.Token)
+	stored, err := f.repo.GetByID(ctx, guest.Player.ID)
+	require.NoError(t, err)
+	assert.Equal(t, old, stored.PasswordHash)
 }
