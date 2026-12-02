@@ -147,6 +147,26 @@ func TestGuestsAreKeptOffMemberRoutes(t *testing.T) {
 	}
 }
 
+// A rename is open to a guest, not to nobody: without a valid token the
+// request stops at the gateway, and with one it reaches the player service
+// under the caller's own identity, which is what that service decides by.
+func TestRenameIsProxiedWithTheCallersIdentity(t *testing.T) {
+	upstream := newCountingUpstream(t)
+	gw, tokens := newGameClientGateway(t, upstream.URL, true)
+	id := uuid.New()
+	guest, err := tokens.GenerateGuest(id, "SwiftFox4821", time.Hour)
+	require.NoError(t, err)
+
+	for _, target := range []string{"me", id.String()} {
+		assert.Equal(t, http.StatusUnauthorized, call(t, http.MethodPut, gw.URL+"/api/v1/players/"+target, "", ""), "no token: %s", target)
+		assert.Equal(t, http.StatusUnauthorized, call(t, http.MethodPut, gw.URL+"/api/v1/players/"+target, "not-a-token", ""), "a bad token: %s", target)
+	}
+	assert.Zero(t, upstream.hits.Load(), "a rename without a valid token reached the player service")
+
+	assert.Equal(t, http.StatusOK, call(t, http.MethodPut, gw.URL+"/api/v1/players/me", guest.Token, ""))
+	assert.Equal(t, upstreamRequest{http.MethodPut, "/players/me", id.String()}, upstream.last.Load())
+}
+
 func TestDeleteAccountIsProxiedWithTheCallersIdentity(t *testing.T) {
 	upstream := newCountingUpstream(t)
 	gw, tokens := newGameClientGateway(t, upstream.URL, true)
