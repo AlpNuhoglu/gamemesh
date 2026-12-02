@@ -23,11 +23,11 @@ import (
 // the WebSocket URL, where a proxy may log it, so it lives two hours. The
 // secret only ever travels in a POST body.
 //
-// The secret is stored as a bcrypt hash, like a password. bcrypt is more
-// than a random 256-bit value needs (there is nothing to slow down a guess
-// of); it is used so that renewal is the existing login path and not new
-// verification code. If renewal volume ever matters, this is the knob: a fast
-// hash with a constant-time comparison for guest secrets.
+// The secret is stored as a bcrypt hash, like a password, so that renewal is
+// the existing login path and not new verification code. Unlike a password
+// it is hashed at bcrypt's lowest cost (auth.SecretCost): 256 random bits
+// leave nothing to slow a guess of, and at the password cost every new guest
+// and every renewal paid for it (design document, section 9, note C).
 
 const (
 	// guestSecretBytes of crypto/rand make the secret. Encoded as unpadded
@@ -83,7 +83,7 @@ func (s *Service) CreateGuest(ctx context.Context) (*GuestSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	hash, err := auth.HashPassword(secret)
+	hash, err := auth.HashSecret(secret)
 	if err != nil {
 		return nil, err
 	}

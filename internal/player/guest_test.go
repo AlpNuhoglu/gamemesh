@@ -355,3 +355,50 @@ func TestGuestEndpointIsAbsentWithoutTheFlag(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Empty(t, f.repo.players)
 }
+
+// A guest's secret is hashed at bcrypt's lowest cost, a registered player's
+// password at 12. The cost is read out of each stored hash.
+func TestGuestSecretIsHashedAtTheLowestCost(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	cost, err := auth.HashCost(guest.Player.PasswordHash)
+	require.NoError(t, err)
+	assert.Equal(t, 4, cost, "the guest secret's hash")
+
+	member, err := f.svc.Register(ctx, RegisterInput{Username: "alice", Email: "alice@example.com", Password: "password123"})
+	require.NoError(t, err)
+	cost, err = auth.HashCost(member.PasswordHash)
+	require.NoError(t, err)
+	assert.Equal(t, 12, cost, "a registered player's password hash")
+}
+
+// asOldGuest stores the guest's secret the way guests made before the cost
+// was lowered have it: hashed at the password cost.
+func asOldGuest(t *testing.T, f *guestFixture, guest *GuestSession) string {
+	t.Helper()
+	old, err := auth.HashPassword(guest.Secret)
+	require.NoError(t, err)
+	stored, err := f.repo.GetByID(context.Background(), guest.Player.ID)
+	require.NoError(t, err)
+	stored.PasswordHash = old
+	return old
+}
+
+// Guests that exist today have their secret hashed at cost 12. They must keep
+// logging in: bcrypt reads the cost from the hash, not from the code.
+func TestAGuestHashedAtThePasswordCostStillLogsIn(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	asOldGuest(t, f, guest)
+
+	session, err := f.svc.Login(ctx, guest.Player.Username, guest.Secret)
+	require.NoError(t, err)
+	assert.Equal(t, guest.Player.ID, session.Player.ID)
+	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret+"x")
+	assert.ErrorIs(t, err, ErrInvalidCredentials)
+}
