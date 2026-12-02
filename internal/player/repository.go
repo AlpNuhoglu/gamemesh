@@ -42,6 +42,10 @@ type Repository interface {
 	PublishEvent(ctx context.Context, e events.Event, topic string) error
 	// TouchLastSeen records that the player took a token at the given time.
 	TouchLastSeen(ctx context.Context, id uuid.UUID, at time.Time) error
+	// ReplaceGuestSecretHash stores a new hash of a guest's secret in place
+	// of the given one. It changes nothing unless the row is a guest's and
+	// still holds oldHash, and that is not an error.
+	ReplaceGuestSecretHash(ctx context.Context, id uuid.UUID, oldHash, newHash string) error
 	// DeleteWithOutbox deletes the player, stats included, and writes the
 	// event in the same transaction. ErrNotFound if there is no such player.
 	DeleteWithOutbox(ctx context.Context, id uuid.UUID, e events.Event, topic string) error
@@ -153,6 +157,18 @@ func (r *gormRepository) TouchLastSeen(ctx context.Context, id uuid.UUID, at tim
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ReplaceGuestSecretHash is a compare-and-set on password_hash. The two
+// conditions are the safety of the one place that writes a hash outside
+// registration: "is_guest" means a registered player's password hash can
+// never be replaced through it, and "password_hash = old" means the hash that
+// is replaced is the one the caller verified the secret against. Like
+// TouchLastSeen it is not a profile change, so updated_at stays.
+func (r *gormRepository) ReplaceGuestSecretHash(ctx context.Context, id uuid.UUID, oldHash, newHash string) error {
+	return translate(r.db.WithContext(ctx).Model(&Player{}).
+		Where("id = ? AND is_guest AND password_hash = ?", id, oldHash).
+		UpdateColumn("password_hash", newHash).Error)
 }
 
 func (r *gormRepository) DeleteWithOutbox(ctx context.Context, id uuid.UUID, e events.Event, topic string) error {

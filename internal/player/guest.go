@@ -158,6 +158,28 @@ func (s *Service) guestSession(ctx context.Context, p *Player, touch bool) (*Ses
 	return &Session{Token: issued.Token, ExpiresAt: issued.ExpiresAt, Player: p}, nil
 }
 
+// cheapenGuestHash rewrites, at auth.SecretCost, the hash of a guest secret
+// that was made at a higher cost: guests created before the cost was lowered
+// would otherwise pay the old price on every renewal until the sweep takes
+// them. It is called once the secret has been verified against p's hash, for
+// a guest only, and it is best effort: the login has already succeeded, and
+// a hash left as it was is tried again at the next one.
+func (s *Service) cheapenGuestHash(ctx context.Context, p *Player, secret string) {
+	cost, err := auth.HashCost(p.PasswordHash)
+	if err != nil || cost <= auth.SecretCost {
+		return
+	}
+	hash, err := auth.HashSecret(secret)
+	if err == nil {
+		err = s.repo.ReplaceGuestSecretHash(ctx, p.ID, p.PasswordHash, hash)
+	}
+	if err != nil {
+		s.log.Warn("failed to rewrite a guest secret's hash", zap.Error(err), zap.String("player_id", p.ID.String()))
+		return
+	}
+	p.PasswordHash = hash
+}
+
 // newGuestSecret returns guestSecretBytes of randomness as unpadded
 // base64url.
 func newGuestSecret() (string, error) {
