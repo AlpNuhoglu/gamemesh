@@ -105,11 +105,22 @@ func (r *gormRepository) CreateWithOutbox(ctx context.Context, p *Player, e even
 	}))
 }
 
-// UpdateWithOutbox saves the player and inserts the outbox row in one transaction.
+// UpdateWithOutbox writes the player's profile and inserts the outbox row in
+// one transaction. ErrNotFound if the row is gone.
+//
+// The profile is the username and the e-mail address, and those two columns
+// are all it writes. It used to save the whole row as the caller had read
+// it, which put back whatever had changed in between: a secret's hash that a
+// login had just rewritten, the time of the last token. A rename has no
+// business with either.
 func (r *gormRepository) UpdateWithOutbox(ctx context.Context, p *Player, e events.Event, topic string) error {
 	return translate(r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Save(p).Error; err != nil {
-			return err
+		res := tx.Model(p).Select("username", "email").Updates(p)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
 		}
 		return r.out.WithTx(tx).Publish(ctx, topic, e)
 	}))
