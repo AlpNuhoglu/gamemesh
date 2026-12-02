@@ -78,18 +78,21 @@ func run() int {
 	handler.RegisterRoutes(engine)
 
 	// A deleted account is taken off the boards when its PlayerDeleted event
-	// arrives. Accounts are only deleted with the release flag on, so the
-	// consumer (a new durable consumer on the player stream) is only started
-	// with it.
+	// arrives, and a renamed player's new name is put on them when its
+	// PlayerUpdated event does. The consumer (a durable consumer on the
+	// player stream) is only started with the release flag on: accounts are
+	// only deleted then. With the flag off a new name reaches a board row as
+	// it did before, at the player's next ranked match.
 	ctx, stop := server.ShutdownContext()
 	defer stop()
 	var workers server.Workers
 	if cfg.GameClientEnabled {
-		remover := leaderboard.NewPlayerRemover(rdb, log)
+		onPlayerEvent := leaderboard.PlayerEvents(leaderboard.NewPlayerRemover(rdb, log), leaderboard.NewPlayerRenamer(rdb, log))
 		workers.Go(func() {
-			if err := events.Consume(ctx, bus, remover.Handle, events.TopicPlayer); err != nil {
-				// Not fatal: the boards keep working, and a deleted player
-				// stays on them until the consumer is back.
+			if err := events.Consume(ctx, bus, onPlayerEvent, events.TopicPlayer); err != nil {
+				// Not fatal: the boards keep working; a deleted player stays
+				// on them, and a renamed one keeps the old name there, until
+				// the consumer is back.
 				log.Error("player event consumer stopped", zap.Error(err))
 			}
 		})
