@@ -209,8 +209,10 @@ func view(p *Player, own bool) *Player {
 	return &public
 }
 
+// updateRequest: what a username may be is the service's to say (the rules
+// for chosen names); the binding only bounds its size.
 type updateRequest struct {
-	Username *string `json:"username" binding:"omitempty,alphanum,min=3,max=32"`
+	Username *string `json:"username" binding:"omitempty,max=64"`
 	Email    *string `json:"email" binding:"omitempty,email,max=255"`
 }
 
@@ -236,6 +238,10 @@ func (h *Handler) updateProfile(c *gin.Context) {
 			httpx.Error(c, http.StatusNotFound, ErrNotFound.Error())
 		case errors.Is(err, ErrGuestProfile):
 			httpx.Error(c, http.StatusForbidden, ErrGuestProfile.Error())
+		case errors.Is(err, ErrNameInvalid):
+			httpx.Error(c, http.StatusBadRequest, ErrNameInvalid.Error())
+		case errors.Is(err, ErrNameNotAllowed):
+			httpx.Error(c, http.StatusBadRequest, ErrNameNotAllowed.Error())
 		case errors.Is(err, ErrDuplicate):
 			httpx.Error(c, http.StatusConflict, ErrDuplicate.Error())
 		default:
