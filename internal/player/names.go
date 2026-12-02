@@ -6,10 +6,12 @@ import (
 	"math/big"
 )
 
-// A guest's name is made here and nowhere else: the player cannot enter one
-// and a guest cannot change it, so nothing a person typed ever reaches the
-// leaderboard and there is no profanity to moderate. Both lists are plain
-// words chosen for that; adding to them needs the same care.
+// A guest's first name is made here: the account is created without asking
+// for one, so the player is in a match before they have typed anything.
+// Whoever wants another name changes it afterwards, and that name goes
+// through the rules in namepolicy.go. A generated name does not: both lists
+// are plain words chosen so that it need not, and adding to them needs the
+// same care (a test checks every pair against those rules).
 //
 // 48 adjectives x 48 animals x 10,000 numbers is about 23 million names. A
 // clash with an existing username is retried by the caller.

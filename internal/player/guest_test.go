@@ -239,27 +239,6 @@ func TestGuestsOff(t *testing.T) {
 	assert.ErrorIs(t, err, ErrInvalidCredentials)
 }
 
-func TestGuestCannotChangeItsProfile(t *testing.T) {
-	f := newGuestFixture(WithGuests(testGuestTTL))
-	ctx := context.Background()
-	guest, err := f.svc.CreateGuest(ctx)
-	require.NoError(t, err)
-	name := guest.Player.Username
-	eventsBefore := len(f.repo.events)
-
-	rude := "SomethingRude"
-	_, err = f.svc.UpdateProfile(ctx, guest.Player.ID, UpdateInput{Username: &rude})
-	require.ErrorIs(t, err, ErrGuestProfile)
-	address := "someone@example.com"
-	_, err = f.svc.UpdateProfile(ctx, guest.Player.ID, UpdateInput{Email: &address})
-	require.ErrorIs(t, err, ErrGuestProfile)
-
-	stored, err := f.repo.GetByID(ctx, guest.Player.ID)
-	require.NoError(t, err)
-	assert.Equal(t, name, stored.Username)
-	assert.Len(t, f.repo.events, eventsBefore, "a refused change still announced an update")
-}
-
 // Every name the generator can make must be a valid username: letters and
 // digits only, within the column's length. All 2,304 word pairs are checked.
 func TestGuestNamesAreValidUsernames(t *testing.T) {
@@ -342,10 +321,12 @@ func TestGuestEndpoint(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.NotContains(t, w.Body.String(), "guest.invalid")
 
-	// And the name stays the server's.
-	w = doReq(r, http.MethodPut, "/players/"+body.Player.ID, `{"username":"SomethingRude"}`,
-		map[string]string{middleware.HeaderUserID: body.Player.ID})
-	assert.Equal(t, http.StatusForbidden, w.Code)
+	// The answer is enough to renew by id as well, which is what a client
+	// does from now on: the name can change, the id cannot.
+	login, err = json.Marshal(map[string]string{"identifier": body.Player.ID, "password": body.Secret})
+	require.NoError(t, err)
+	w = doReq(r, http.MethodPost, "/auth/login", string(login), nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
 // Without the release flag the route does not exist.

@@ -125,7 +125,6 @@ func TestGuestsAreKeptOffMemberRoutes(t *testing.T) {
 	require.NoError(t, err)
 
 	closed := []struct{ method, path string }{
-		{http.MethodPut, "/api/v1/players/" + id.String()},
 		{http.MethodPost, "/api/v1/score"},
 	}
 	for _, route := range closed {
@@ -138,6 +137,7 @@ func TestGuestsAreKeptOffMemberRoutes(t *testing.T) {
 
 	// What a guest is for stays open to it.
 	open := []struct{ method, path string }{
+		{http.MethodPut, "/api/v1/players/" + id.String()}, // its name; the player service refuses the rest
 		{http.MethodPost, "/api/v1/queue"},
 		{http.MethodGet, "/api/v1/players/me"},
 		{http.MethodPost, "/api/v1/auth/logout"},

@@ -115,7 +115,8 @@ type PlayerRegisteredPayload struct {
 type PlayerUpdatedPayload struct {
 	PlayerID string `json:"player_id"`
 	Username string `json:"username"`
-	Email    string `json:"email"`
+	// Email is empty for a guest account: a guest has none.
+	Email string `json:"email"`
 }
 
 // PlayerDeletedPayload is emitted when an account is deleted, by its owner

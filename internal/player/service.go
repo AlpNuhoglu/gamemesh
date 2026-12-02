@@ -247,10 +247,11 @@ func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInpu
 	if err != nil {
 		return nil, err
 	}
-	// A guest's name is the server's; letting it be changed would bring back
-	// the moderation the generated names exist to avoid. The row decides,
-	// whatever the caller's token says.
-	if p.IsGuest {
+	// A guest may change its name and nothing else. It has no e-mail address
+	// (the one in its row is a placeholder) and cannot give itself one: a
+	// request that carries one is refused whole, even if it also carries a
+	// name. The row decides who is a guest, whatever the caller's token says.
+	if p.IsGuest && in.Email != nil {
 		return nil, ErrGuestProfile
 	}
 	rename := in.Username != nil && *in.Username != p.Username
@@ -269,11 +270,11 @@ func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInpu
 	if readdress {
 		updated.Email = *in.Email
 	}
-	e, err := events.New(events.TypePlayerUpdated, events.PlayerUpdatedPayload{
-		PlayerID: updated.ID.String(),
-		Username: updated.Username,
-		Email:    updated.Email,
-	})
+	payload := events.PlayerUpdatedPayload{PlayerID: updated.ID.String(), Username: updated.Username}
+	if !updated.IsGuest {
+		payload.Email = updated.Email // a guest has none; its placeholder is not announced
+	}
+	e, err := events.New(events.TypePlayerUpdated, payload)
 	if err != nil {
 		return nil, err
 	}

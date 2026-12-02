@@ -46,9 +46,9 @@ var (
 	ErrGuestsDisabled = errors.New("guest accounts are disabled")
 	// ErrGuestName means every generated name was already taken.
 	ErrGuestName = errors.New("could not find a free guest name")
-	// ErrGuestProfile means a guest tried to change its generated name or to set
-	// an e-mail address.
-	ErrGuestProfile = errors.New("a guest account cannot change its profile")
+	// ErrGuestProfile means a guest tried to set an e-mail address. Its name
+	// is the one thing of its profile it may change.
+	ErrGuestProfile = errors.New("a guest account can change its name only")
 )
 
 // Session is a token and the player it was issued to.
