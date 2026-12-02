@@ -1001,6 +1001,7 @@ reddetmelidir.
 | `GAME_CLIENT_ENABLED` | kapalı | Tanımsızsa kapalıdır. Kapalıyken misafir uç noktası, hesap silme, süpürme ve `/play` yoktur |
 | `JWT_GUEST_EXPIRY` | 2 sa | Misafir token ömrü (kayıtlı hesap: `JWT_EXPIRY`, 24 sa) |
 | `GUEST_CREATE_PER_HOUR` | 20 | IP başına saatte misafir hesabı; aşılırsa `429`. Yerel geliştirmede geniş tutulur (iki sekme = aynı IP'den iki hesap) |
+| `RENAME_PER_HOUR` | 3 | Hesap başına, herhangi bir saatlik pencerede ad değişikliği; aşılırsa `429`. Misafir ve kayıtlı hesap için aynı |
 | `GUEST_RETENTION` | 30 gün | Bu kadar süre token almamış misafir hesabı süpürülür |
 | `SWEEP_INTERVAL` | 1 sa | Süpürmenin aralığı |
 | `SWEEP_MAX_PER_RUN` | 500 | Bir süpürme koşusunun silebileceği en fazla hesap |
@@ -1104,10 +1105,15 @@ göründü: iki tarayıcı oyuna girdiğinde durum sayfasındaki gateway gecikme
 paneli p95 900 ms, p99 980 ms gösterdi. O panel gateway'in HTTP isteklerini
 ölçer, maç trafiğini değil; yavaş olan istek `POST /api/v1/auth/guest` idi.
 
-| Ölçüm (yerel, M4 Pro, CPU sınırı yok) | Maliyet 12 | Maliyet 4 |
+| Ölçüm (yerel, M4 Pro, CPU sınırı yok, 20'şer koşu) | Maliyet 12 | Maliyet 4 |
 |---|---|---|
-| Sırrın özetlenmesi (hesap açma) | 187 ms | 0,7 ms |
-| Sırrın doğrulanması (her yenileme) | 183 ms | ölçülmedi; özetlemeyle aynı iş |
+| Sırrın özetlenmesi (hesap açma) | 177,7 ms | 0,727 ms |
+| Sırrın doğrulanması (her yenileme) | 177,7 ms | 0,730 ms |
+
+Ölçüm depodaki benchmark'tır ve yeniden koşulabilir:
+`go test -run '^$' -bench . -benchtime 20x ./pkg/auth/`. Kararı başlatan ilk
+ölçüm (2026-12-02, aynı makine) özetleme için 187 ms ve 0,7 ms, doğrulama
+için 183 ms vermişti.
 
 Prod'da player pod'u 0,5 CPU ile sınırlıdır; aynı iş orada 0,5–1 sn
 kovasına düşer. Prod'daki süre doğrudan ölçülmedi: paneldeki 900/980 ms
@@ -1143,7 +1149,7 @@ sonradan seçme hakkı verir.
 | Yasaklı kelimeler | Küçük bir Türkçe ve İngilizce liste, büyük-küçük harf ayırmadan. Açık kelimeler adın herhangi bir yerinde, kısa ve başka kelimelerin içinde geçebilenler yalnızca adın tamamı olarak aranır. Harf yerine yazılan rakamlar (`0 1 3 4 5 7`) harfe çevrilerek de bakılır |
 | Ayrılmış adlar | `Bot` (botun maçta görünen adı), `Player` (tabloda adsız oyuncunun yer tutucusu), `you` (arenadaki etiket) ve yönetici izlenimi veren adlar (`admin`, `moderator`, `gamemesh` ve benzerleri) |
 | Tekillik | Büyük-küçük harf ayırmadan: `SwiftFox` varken `swiftfox` alınamaz. Kontrol uygulamada yapılır; veritabanı kısıtı büyük-küçük harfe duyarlı kalır (bölüm 11) |
-| Sıklık | Hesap başına saatte en fazla 3 değişiklik (`RENAME_PER_HOUR`); aşılırsa `429`. Yalnızca gerçekleşen değişiklik sayılır; reddedilen deneme ve aynı adın yeniden gönderilmesi sayılmaz. Sayaç Redis'tedir; Redis'e ulaşılamazsa değişiklik yapılmaz (`503`) |
+| Sıklık | Hesap başına saatte en fazla 3 değişiklik (`RENAME_PER_HOUR`); aşılırsa `429`. Pencere kayar: her değişiklik yapıldıktan bir saat sonra sayılmaz olur. Yalnızca gerçekleşen değişiklik sayılır; reddedilen deneme ve aynı adın yeniden gönderilmesi sayılmaz. Sayaç Redis'tedir; Redis'e ulaşılamazsa değişiklik yapılmaz (`503`) |
 | Misafir ve e-posta | Misafir yalnızca adını değiştirir. Gövdesinde `email` olan misafir isteği, ad da içerse bütünüyle reddedilir (`403`) |
 | Cevaplar | `200` yeni profil; `400` kurala uymayan ad; `403` misafirin e-postası ya da başkasının profili; `409` alınmış ad; `429` saatlik sınır |
 
