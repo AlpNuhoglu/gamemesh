@@ -35,6 +35,9 @@ type Repository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*Player, error)
 	GetByUsername(ctx context.Context, username string) (*Player, error)
 	GetByEmail(ctx context.Context, email string) (*Player, error)
+	// UsernameTaken reports whether a player other than except has this
+	// username in any letter case ("SwiftFox" takes "swiftfox" too).
+	UsernameTaken(ctx context.Context, username string, except uuid.UUID) (bool, error)
 	Update(ctx context.Context, p *Player) error
 	UpdateWithOutbox(ctx context.Context, p *Player, e events.Event, topic string) error
 	// PublishEvent writes an event to the outbox on its own, for events with no
@@ -155,6 +158,24 @@ func (r *gormRepository) GetByEmail(ctx context.Context, email string) (*Player,
 		return nil, translate(err)
 	}
 	return &p, nil
+}
+
+// UsernameTaken compares in lower case. Usernames are ASCII letters and
+// digits, so lower() does the same in every database locale.
+//
+// This is a check before the write, not a constraint: the unique constraint
+// on the column is case-sensitive, and two requests at the same moment can
+// both pass here and take "SwiftFox" and "swiftfox". A unique index on
+// lower(username) would close that, but creating it fails if the table
+// already holds two such names, which cannot be known for production without
+// looking into its database (design document, section 11). No index serves
+// the comparison either; it reads the table, which is small.
+func (r *gormRepository) UsernameTaken(ctx context.Context, username string, except uuid.UUID) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&Player{}).
+		Where("lower(username) = lower(?) AND id <> ?", username, except).
+		Limit(1).Count(&n).Error
+	return n > 0, translate(err)
 }
 
 // TouchLastSeen sets last_seen_at alone: it is not a profile change, so

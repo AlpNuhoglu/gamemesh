@@ -81,11 +81,14 @@ func (h *Handler) register(c *gin.Context) {
 	}
 	p, err := h.svc.Register(c.Request.Context(), RegisterInput(req))
 	if err != nil {
-		if errors.Is(err, ErrDuplicate) {
+		switch {
+		case errors.Is(err, ErrNameNotAllowed):
+			httpx.Error(c, http.StatusBadRequest, ErrNameNotAllowed.Error())
+		case errors.Is(err, ErrDuplicate):
 			httpx.Error(c, http.StatusConflict, ErrDuplicate.Error())
-			return
+		default:
+			httpx.Error(c, http.StatusInternalServerError, "registration failed")
 		}
-		httpx.Error(c, http.StatusInternalServerError, "registration failed")
 		return
 	}
 	httpx.Created(c, p)

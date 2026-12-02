@@ -3,6 +3,7 @@ package player
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -100,6 +101,7 @@ func TestRenameEndpointAnswers(t *testing.T) {
 func TestGuestChangesItsName(t *testing.T) {
 	f, _ := renameFixture(t)
 	ctx := context.Background()
+	f.svc.guestName = func() (string, error) { return "SwiftFox4821", nil }
 	guest, err := f.svc.CreateGuest(ctx)
 	require.NoError(t, err)
 	generated := guest.Player.Username
@@ -131,7 +133,7 @@ func TestGuestChangesItsName(t *testing.T) {
 	_, err = rename(f, guest.Player, "PatientUrchin1234")
 	assert.ErrorIs(t, err, ErrNameInvalid, "a generated name's length is not open to a chosen name")
 	_, err = rename(f, guest.Player, generated)
-	assert.NoError(t, err, "back to the generated name (12 to 16 characters here)")
+	assert.NoError(t, err, "back to the generated name, which is short enough here")
 }
 
 // A guest cannot give itself an e-mail address, alone or together with a
@@ -211,4 +213,94 @@ func TestGuestRenameEndpoint(t *testing.T) {
 	stored, err := f.repo.GetByID(context.Background(), alice.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "alice", stored.Username)
+}
+
+// A name someone has is taken in every letter case; one's own name is not in
+// one's own way.
+func TestRenameToATakenName(t *testing.T) {
+	f, alice := renameFixture(t)
+	ctx := context.Background()
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	_, err = rename(f, guest.Player, "SwiftFox")
+	require.NoError(t, err)
+	before := len(f.repo.events)
+
+	for _, name := range []string{"SwiftFox", "swiftfox", "SWIFTFOX", "sWiFtFoX"} {
+		_, err := rename(f, alice, name)
+		assert.ErrorIs(t, err, ErrDuplicate, name)
+	}
+	for _, name := range []string{"alice", "Alice", "ALICE"} {
+		_, err := rename(f, guest.Player, name)
+		assert.ErrorIs(t, err, ErrDuplicate, name)
+	}
+	assertNotRenamed(t, f, alice, "alice", before)
+	assertNotRenamed(t, f, guest.Player, "SwiftFox", before)
+
+	// Changing the case of one's own name is a rename like any other.
+	updated, err := rename(f, alice, "Alice")
+	require.NoError(t, err)
+	assert.Equal(t, "Alice", updated.Username)
+	// A name that was given up is free again.
+	_, err = rename(f, alice, "Alicia")
+	require.NoError(t, err)
+	_, err = rename(f, guest.Player, "aLiCe")
+	assert.NoError(t, err)
+}
+
+// If the check itself fails, the name is not taken to be free.
+func TestRenameIsRefusedWhenTheNameCannotBeChecked(t *testing.T) {
+	f, alice := renameFixture(t)
+	before := len(f.repo.events)
+	f.repo.takenErr = errors.New("database down")
+
+	_, err := rename(f, alice, "Alicia")
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrDuplicate)
+	assertNotRenamed(t, f, alice, "alice", before)
+
+	_, err = f.svc.Register(context.Background(), RegisterInput{Username: "bob", Email: "bob@example.com", Password: "password123"})
+	assert.Error(t, err)
+	_, err = f.repo.GetByUsername(context.Background(), "bob")
+	assert.ErrorIs(t, err, ErrNotFound, "an account was registered though its name could not be checked")
+}
+
+// Registration shares the lists and the case-insensitive uniqueness with a
+// rename, and keeps its own shape: a name of 17 to 32 characters is still a
+// name there.
+func TestRegistrationRefusesBlockedReservedAndTakenNames(t *testing.T) {
+	f, _ := renameFixture(t)
+	ctx := context.Background()
+	register := func(name string) error {
+		_, err := f.svc.Register(ctx, RegisterInput{Username: name, Email: name + "@example.com", Password: "password123"})
+		return err
+	}
+	players := len(f.repo.players)
+	events := len(f.repo.events)
+
+	for _, name := range []string{"Bot", "bot1", "Player", "you", "Admin", "TheAdmin2", "fuck", "sh1t", "orospu", "amk"} {
+		assert.ErrorIs(t, register(name), ErrNameNotAllowed, name)
+	}
+	for _, name := range []string{"alice", "Alice", "ALICE"} {
+		assert.ErrorIs(t, register(name), ErrDuplicate, name)
+	}
+	assert.Len(t, f.repo.players, players, "a refused registration made an account")
+	assert.Len(t, f.repo.events, events, "a refused registration was announced")
+
+	for _, name := range []string{"bob", "deploysmoke", "benchab12cd0", "TwentyCharactersLong1", "abcdefghijklmnopqrstuvwxyz012345"} {
+		assert.NoError(t, register(name), name)
+	}
+}
+
+func TestRegistrationEndpointAnswersForRefusedNames(t *testing.T) {
+	r, _ := newHandlerRouter()
+	register := func(name string) int {
+		return doReq(r, http.MethodPost, "/auth/register",
+			`{"username":"`+name+`","email":"`+name+`@example.com","password":"password123"}`, nil).Code
+	}
+	require.Equal(t, http.StatusCreated, register("alice"))
+	assert.Equal(t, http.StatusConflict, register("ALICE"))
+	assert.Equal(t, http.StatusBadRequest, register("Admin"))
+	assert.Equal(t, http.StatusBadRequest, register("Bot"))
+	assert.Equal(t, http.StatusCreated, register("abcdefghijklmnopqrstuvwxyz012345"))
 }
