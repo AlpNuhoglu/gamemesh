@@ -29,6 +29,9 @@ type Service struct {
 	// guestTTL is the lifetime of a guest's token; zero means guest accounts
 	// are off (see WithGuests).
 	guestTTL time.Duration
+	// renames limits name changes per account; nil means no limit (see
+	// WithRenameLimit).
+	renames RenameLimiter
 	// now and guestName are replaced in tests.
 	now       func() time.Time
 	guestName func() (string, error)
@@ -250,10 +253,12 @@ type UpdateInput struct {
 
 // UpdateProfile applies partial updates to a player's own profile.
 //
-// A new username follows the rules for chosen names (namepolicy.go). A
-// request that changes nothing (the name the player already has, or no
-// field at all) is answered with the profile as it is: nothing is written
-// and no event is sent.
+// A new username follows the rules for chosen names (namepolicy.go), must
+// not be another player's in any letter case, and counts against the
+// account's name changes of the hour. Only a change that happens counts: a
+// refused name does not, and neither does a request that changes nothing
+// (the name the player already has, or no field at all), which is answered
+// with the profile as it is; nothing is written and no event is sent.
 func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInput) (*Player, error) {
 	p, err := s.repo.GetByID(ctx, id)
 	if err != nil {
@@ -293,8 +298,31 @@ func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInpu
 	if err != nil {
 		return nil, err
 	}
+	// The change is counted last, when nothing but the write can still
+	// refuse it, and uncounted if the write does.
+	ticket := ""
+	if rename && s.renames != nil {
+		var ok bool
+		ticket, ok, err = s.renames.Take(ctx, p.ID.String(), s.now())
+		if err != nil {
+			s.log.Warn("failed to count a name change", zap.Error(err), zap.String("player_id", p.ID.String()))
+			return nil, ErrRenameUnavailable
+		}
+		if !ok {
+			return nil, ErrRenameLimit
+		}
+	}
 	if err := s.repo.UpdateWithOutbox(ctx, &updated, e, events.TopicPlayer); err != nil {
+		if ticket != "" {
+			if backErr := s.renames.GiveBack(ctx, p.ID.String(), ticket); backErr != nil {
+				// The player is one change short for an hour.
+				s.log.Warn("failed to uncount a name change that did not happen", zap.Error(backErr), zap.String("player_id", p.ID.String()))
+			}
+		}
 		return nil, err
+	}
+	if rename {
+		s.log.Info("player renamed", zap.String("player_id", p.ID.String()), zap.String("username", updated.Username))
 	}
 	return &updated, nil
 }

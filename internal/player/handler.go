@@ -247,6 +247,10 @@ func (h *Handler) updateProfile(c *gin.Context) {
 			httpx.Error(c, http.StatusBadRequest, ErrNameNotAllowed.Error())
 		case errors.Is(err, ErrDuplicate):
 			httpx.Error(c, http.StatusConflict, ErrDuplicate.Error())
+		case errors.Is(err, ErrRenameLimit):
+			httpx.Error(c, http.StatusTooManyRequests, ErrRenameLimit.Error())
+		case errors.Is(err, ErrRenameUnavailable):
+			httpx.Error(c, http.StatusServiceUnavailable, ErrRenameUnavailable.Error())
 		default:
 			httpx.Error(c, http.StatusInternalServerError, "update failed")
 		}

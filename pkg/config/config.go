@@ -73,6 +73,9 @@ type Config struct {
 	// hour. A local stack needs it wide: two browser tabs are two accounts
 	// from one address.
 	GuestCreatePerHour int
+	// RenamePerHour is how many times an account may change its name in any
+	// hour. It applies to every account, with or without the release flag.
+	RenamePerHour int
 	// GuestRetention is how long a guest account that has not taken a token
 	// is kept before the sweep deletes it.
 	GuestRetention time.Duration
@@ -209,6 +212,7 @@ func Load(serviceName string) *Config {
 		GameClientEnabled:  getEnvBool("GAME_CLIENT_ENABLED", false),
 		JWTGuestExpiry:     getEnvDuration("JWT_GUEST_EXPIRY", 2*time.Hour),
 		GuestCreatePerHour: getEnvInt("GUEST_CREATE_PER_HOUR", 20),
+		RenamePerHour:      getEnvInt("RENAME_PER_HOUR", 3),
 		GuestRetention:     getEnvDuration("GUEST_RETENTION", 30*24*time.Hour),
 		SweepInterval:      getEnvDuration("SWEEP_INTERVAL", time.Hour),
 		SweepMaxPerRun:     getEnvInt("SWEEP_MAX_PER_RUN", 500),
