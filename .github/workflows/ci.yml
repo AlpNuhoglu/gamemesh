@@ -532,7 +532,8 @@ jobs:
   # Pushes every service's image to GHCR on a push to main, after every gate:
   # the registry only holds images that passed all of them. Both platforms,
   # so the VPS architecture (B1) stays open; arm64 costs little because the
-  # build stage cross-compiles and the final stage runs nothing. The amd64
+  # build stage cross-compiles and the final stage runs at most one package
+  # step emulated (the backup image's took 10 s on 2026-12-01). The amd64
   # image is the one the docker job above built and scanned, with the same
   # build args, so its compile step comes from that job's cache scope.
   publish:

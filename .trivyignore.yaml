@@ -291,7 +291,9 @@ vulnerabilities:
   # 12.4 is 12.x's last minor, supported until 2027-05-24; 13.3.0 had 39
   # findings, mostly in bundled plugins. Short expiry: Grafana publishes a
   # patch release about every two weeks, and Dependabot proposes it.
-  # Renewed once on 2026-11-21, to 2026-12-05; their reason still holds
+  # Renewed once on 2026-11-21, to 2026-12-05, and by the owner again on
+  # 2026-12-03, to 2026-12-17, the date of the entries for this image further
+  # down: 12.4.16 is still the newest 12.4, and their reason still holds
   # (datasources.yaml provisions Prometheus only).
   - id: CVE-2026-21728
     paths: ["usr/share/grafana/bin/grafana"]
@@ -299,13 +301,13 @@ vulnerabilities:
       Tempo's query code, compiled into Grafana for its Tempo data source.
       There is none (one provisioned data source, Prometheus; no one but the
       admin can add another).
-    expired_at: 2026-12-05
+    expired_at: 2026-12-17
   - id: CVE-2026-28377
     paths: ["usr/share/grafana/bin/grafana"]
     statement: >-
       Tempo's status config endpoint, compiled into Grafana for its Tempo data
       source. There is none, and Grafana serves no Tempo endpoint.
-    expired_at: 2026-12-05
+    expired_at: 2026-12-17
   # Prometheus 3.16.0 (phase 2, G4). The finding came along from 3.15.1: it
   # is built with x/net 0.61.0, and the fix is in 0.62.0.
   - id: CVE-2026-78661
@@ -335,6 +337,77 @@ vulnerabilities:
       which Kubernetes restarts, with a gap in the scraped metrics. promtool
       is a command-line tool and serves nothing.
     expired_at: 2026-12-05
+  # busybox and OpenSSL in the Alpine base of postgres:16.16-alpine,
+  # redis:8.10.3-alpine and grafana/grafana:12.4.16 (their scans red since
+  # the nightly run of 2026-12-01). Alpine has the fixed packages (busybox
+  # 1.37.0-r32, or r31 on 3.23; OpenSSL 3.5.10-r0), but none of the three
+  # images has been rebuilt with them and none has a newer tag (checked
+  # 2026-12-03). Accepted by the owner on 2026-12-03 because none of the
+  # three flaws can be reached in these images; how that was checked is in
+  # each statement. Scoped to the package versions the images carry, so an
+  # entry stops matching the day an image has another one. The images built
+  # here are not covered: their scan does not read this file. Two weeks, as
+  # for libxml2 above: long enough for a rebuilt image to appear, short
+  # enough that the images are looked at again.
+  - id: CVE-2026-140044
+    purls:
+      - "pkg:apk/alpine/busybox@1.37.0-r31"
+      - "pkg:apk/alpine/busybox-binsh@1.37.0-r31"
+      - "pkg:apk/alpine/ssl_client@1.37.0-r31"
+      - "pkg:apk/alpine/busybox@1.37.0-r30"
+      - "pkg:apk/alpine/busybox-binsh@1.37.0-r30"
+      - "pkg:apk/alpine/ssl_client@1.37.0-r30"
+    statement: >-
+      Not affected: the flaw is in the init script of Alpine's
+      busybox-extras-openrc package, which starts BusyBox httpd as root with
+      / as its document root. None of the three images has that package,
+      busybox-extras or openrc, /etc/init.d is empty in each, and their
+      busybox has no httpd applet (busybox --list).
+    expired_at: 2026-12-17
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0"
+    statement: >-
+      The flaw is in OpenSSL's QUIC server: a peer that opens and resets
+      streams makes it keep their state until memory runs out. Nothing in
+      the three images speaks QUIC through OpenSSL. Of the files that link
+      libssl.so.3 (postgres, libpq, libldap and k5tls.so; redis-server,
+      redis-cli, redis-benchmark and the redisearch and redistimeseries
+      modules; libcurl; libapk and ssl_client) none imports a QUIC symbol
+      (nm -D --undefined-only; libssl exports seven, and postgres imports 31
+      other SSL_ symbols). A symbol looked up at run time (dlsym) was not
+      checked for. Grafana's own binary is Go and does not link OpenSSL.
+    expired_at: 2026-12-17
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:apk/alpine/libcrypto3@3.5.9-r0"
+      - "pkg:apk/alpine/libssl3@3.5.9-r0"
+    statement: >-
+      The flaw is in OpenSSL's QUIC stack: a malicious QUIC peer can make it
+      queue RETIRE_CONNECTION_ID frames without limit. As for CVE-2026-124709
+      above: no file in the three images that links libssl.so.3 imports a
+      QUIC symbol, so none can open or accept a QUIC connection through it.
+    expired_at: 2026-12-17
+  # OpenFGA in Grafana 12.4.16 (same scan, same day). Fixed in OpenFGA
+  # 1.23.0; no Grafana release carries it yet (12.4.16 is the newest 12.4,
+  # checked 2026-12-03). Not in the Alpine packages but in Grafana's own
+  # binary, so scoped to that file.
+  - id: CVE-2026-137181
+    paths: ["usr/share/grafana/bin/grafana"]
+    statement: >-
+      OpenFGA is compiled into Grafana for Zanzana, its experimental
+      authorization engine, which is off unless the feature toggle "zanzana"
+      is set; grafana.ini sets no toggle. Started with that grafana.ini,
+      this image logs "Zanzana is not enabled" and creates no OpenFGA store;
+      with "zanzana = true" added it logs "Enabling Zanzana" and runs the
+      OpenFGA store's migrations. In the public source of the v12.4.16 tag
+      (pkg/services/authz/zanzana.go) the toggle being off means a no-op
+      server and a no-op client in place of OpenFGA, so no Check is
+      evaluated; the image's binary reports another commit than that tag,
+      so source and binary were not matched. Invalid the day the toggle is
+      switched on.
+    expired_at: 2026-12-17
 # Accepted misconfiguration findings, same rules: scoped to one file, with a
 # reason and an expiry.
 misconfigurations:
