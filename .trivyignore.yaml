@@ -291,7 +291,9 @@ vulnerabilities:
   # 12.4 is 12.x's last minor, supported until 2027-05-24; 13.3.0 had 39
   # findings, mostly in bundled plugins. Short expiry: Grafana publishes a
   # patch release about every two weeks, and Dependabot proposes it.
-  # Renewed once on 2026-11-21, to 2026-12-05; their reason still holds
+  # Renewed once on 2026-11-21, to 2026-12-05, and by the owner again on
+  # 2026-12-03, to 2026-12-17, the date of the entries for this image further
+  # down: 12.4.16 is still the newest 12.4, and their reason still holds
   # (datasources.yaml provisions Prometheus only).
   - id: CVE-2026-21728
     paths: ["usr/share/grafana/bin/grafana"]
@@ -299,13 +301,13 @@ vulnerabilities:
       Tempo's query code, compiled into Grafana for its Tempo data source.
       There is none (one provisioned data source, Prometheus; no one but the
       admin can add another).
-    expired_at: 2026-12-05
+    expired_at: 2026-12-17
   - id: CVE-2026-28377
     paths: ["usr/share/grafana/bin/grafana"]
     statement: >-
       Tempo's status config endpoint, compiled into Grafana for its Tempo data
       source. There is none, and Grafana serves no Tempo endpoint.
-    expired_at: 2026-12-05
+    expired_at: 2026-12-17
   # Prometheus 3.16.0 (phase 2, G4). The finding came along from 3.15.1: it
   # is built with x/net 0.61.0, and the fix is in 0.62.0.
   - id: CVE-2026-78661
