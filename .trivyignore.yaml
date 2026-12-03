@@ -387,6 +387,25 @@ vulnerabilities:
       above: no file in the three images that links libssl.so.3 imports a
       QUIC symbol, so none can open or accept a QUIC connection through it.
     expired_at: 2026-12-17
+  # OpenFGA in Grafana 12.4.16 (same scan, same day). Fixed in OpenFGA
+  # 1.23.0; no Grafana release carries it yet (12.4.16 is the newest 12.4,
+  # checked 2026-12-03). Not in the Alpine packages but in Grafana's own
+  # binary, so scoped to that file.
+  - id: CVE-2026-137181
+    paths: ["usr/share/grafana/bin/grafana"]
+    statement: >-
+      OpenFGA is compiled into Grafana for Zanzana, its experimental
+      authorization engine, which is off unless the feature toggle "zanzana"
+      is set; grafana.ini sets no toggle. Started with that grafana.ini,
+      this image logs "Zanzana is not enabled" and creates no OpenFGA store;
+      with "zanzana = true" added it logs "Enabling Zanzana" and runs the
+      OpenFGA store's migrations. In the public source of the v12.4.16 tag
+      (pkg/services/authz/zanzana.go) the toggle being off means a no-op
+      server and a no-op client in place of OpenFGA, so no Check is
+      evaluated; the image's binary reports another commit than that tag,
+      so source and binary were not matched. Invalid the day the toggle is
+      switched on.
+    expired_at: 2026-12-17
 # Accepted misconfiguration findings, same rules: scoped to one file, with a
 # reason and an expiry.
 misconfigurations:
