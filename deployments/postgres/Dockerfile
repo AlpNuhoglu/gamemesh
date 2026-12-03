@@ -30,7 +30,7 @@
 # Dependabot bumps the base's tag and digest; the major version stays 16 (a
 # new major needs a dump and restore, and pg_dump in the backup image has to
 # match it).
-FROM postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106
+FROM postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
 RUN apk add --no-cache \
       'libxml2>=2.13.9-r5' \
       'busybox>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
