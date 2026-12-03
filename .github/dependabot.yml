@@ -67,11 +67,13 @@ updates:
   # The two FROM lines: tag and digest move together. A golang bump must
   # also match go.mod's toolchain line, which CI checks.
   # The services' Dockerfile and the backup image's (phase 2, E2): both on
-  # Alpine, so they move to a new Alpine together.
+  # Alpine, so they move to a new Alpine together. And the database image's
+  # (deployments/postgres), whose base is the official Postgres image.
   - package-ecosystem: docker
     directories:
       - /deployments/docker
       - /deployments/backup
+      - /deployments/postgres
     schedule:
       interval: weekly
     commit-message:
@@ -87,6 +89,10 @@ updates:
       # major is also written in CI's web job (node-version), so a new major
       # is one change to both, made by hand; minors and patches still come.
       - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      # Postgres stays on 16: a new major needs a dump and restore, and the
+      # backup image's pg_dump has to match the server.
+      - dependency-name: postgres
         update-types: ["version-update:semver-major"]
 
   # The third-party images in the Kubernetes manifests (NATS, Redis, Postgres,
