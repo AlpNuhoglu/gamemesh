@@ -34,3 +34,11 @@ RUN apk add --no-cache \
       'libxml2>=2.13.9-r5' \
       'busybox>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
       'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
+# The official image starts as root, and its entrypoint then hands over to the
+# postgres user with gosu. This one starts as that user (70 in the Alpine
+# build), so nothing runs as root and gosu is never executed, whoever starts
+# the image; the manifest asked for uid 70 already. The entrypoint takes the
+# non-root path for this: it skips the chown of the data directory, which a
+# new volume gets from the image (owned by 70) and an existing one got on its
+# first start. Numeric, so Kubernetes' runAsNonRoot can check it.
+USER 70:70
