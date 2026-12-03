@@ -50,7 +50,12 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: postgres
-          image: postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106
+          # The official postgres:16.16-alpine with Alpine's fixed packages,
+          # built by CI from deployments/postgres. Named by digest and never
+          # set by the deploy: this Deployment restarts whenever its image
+          # changes. Moving it to a newer build is described in that
+          # Dockerfile and in docs/deployment.md ("The database image").
+          image: ghcr.io/alpnuhoglu/gamemesh-postgres:da3facad66abe741087af100ad50d061281c7f50@sha256:f98e1208c21ea49914474bc7eac181f9dadce9a927e924f506d84c7e389200ab
           ports:
             - containerPort: 5432
           envFrom:
