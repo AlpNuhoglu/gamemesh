@@ -28,6 +28,10 @@ type mockRepository struct {
 	touchErr   error
 	createErr  error
 	sweepErr   error
+	rehashErr  error
+	takenErr   error
+	// rehashes counts the ReplaceGuestSecretHash calls.
+	rehashes int
 	// sweeps records each DeleteSwept call; swept, when set, is told too.
 	sweeps []sweepCall
 	swept  chan sweepCall
@@ -138,6 +142,18 @@ func (r *mockRepository) GetByUsername(_ context.Context, username string) (*Pla
 	return nil, ErrNotFound
 }
 
+func (r *mockRepository) UsernameTaken(_ context.Context, username string, except uuid.UUID) (bool, error) {
+	if r.takenErr != nil {
+		return false, r.takenErr
+	}
+	for _, p := range r.players {
+		if p.ID != except && strings.EqualFold(p.Username, username) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (r *mockRepository) GetByEmail(_ context.Context, email string) (*Player, error) {
 	for _, p := range r.players {
 		if p.Email == email {
@@ -156,6 +172,19 @@ func (r *mockRepository) TouchLastSeen(_ context.Context, id uuid.UUID, at time.
 		return ErrNotFound
 	}
 	p.LastSeenAt = &at
+	return nil
+}
+
+// ReplaceGuestSecretHash applies the SQL's two conditions (which the
+// integration tests check against Postgres).
+func (r *mockRepository) ReplaceGuestSecretHash(_ context.Context, id uuid.UUID, oldHash, newHash string) error {
+	r.rehashes++
+	if r.rehashErr != nil {
+		return r.rehashErr
+	}
+	if p, ok := r.players[id]; ok && p.IsGuest && p.PasswordHash == oldHash {
+		p.PasswordHash = newHash
+	}
 	return nil
 }
 

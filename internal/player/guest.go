@@ -23,11 +23,11 @@ import (
 // the WebSocket URL, where a proxy may log it, so it lives two hours. The
 // secret only ever travels in a POST body.
 //
-// The secret is stored as a bcrypt hash, like a password. bcrypt is more
-// than a random 256-bit value needs (there is nothing to slow down a guess
-// of); it is used so that renewal is the existing login path and not new
-// verification code. If renewal volume ever matters, this is the knob: a fast
-// hash with a constant-time comparison for guest secrets.
+// The secret is stored as a bcrypt hash, like a password, so that renewal is
+// the existing login path and not new verification code. Unlike a password
+// it is hashed at bcrypt's lowest cost (auth.SecretCost): 256 random bits
+// leave nothing to slow a guess of, and at the password cost every new guest
+// and every renewal paid for it (design document, section 9, note C).
 
 const (
 	// guestSecretBytes of crypto/rand make the secret. Encoded as unpadded
@@ -46,9 +46,9 @@ var (
 	ErrGuestsDisabled = errors.New("guest accounts are disabled")
 	// ErrGuestName means every generated name was already taken.
 	ErrGuestName = errors.New("could not find a free guest name")
-	// ErrGuestProfile means a guest tried to change its generated name or to set
-	// an e-mail address.
-	ErrGuestProfile = errors.New("a guest account cannot change its profile")
+	// ErrGuestProfile means a guest tried to set an e-mail address. Its name
+	// is the one thing of its profile it may change.
+	ErrGuestProfile = errors.New("a guest account can change its name only")
 )
 
 // Session is a token and the player it was issued to.
@@ -83,7 +83,7 @@ func (s *Service) CreateGuest(ctx context.Context) (*GuestSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	hash, err := auth.HashPassword(secret)
+	hash, err := auth.HashSecret(secret)
 	if err != nil {
 		return nil, err
 	}
@@ -156,6 +156,28 @@ func (s *Service) guestSession(ctx context.Context, p *Player, touch bool) (*Ses
 		}
 	}
 	return &Session{Token: issued.Token, ExpiresAt: issued.ExpiresAt, Player: p}, nil
+}
+
+// cheapenGuestHash rewrites, at auth.SecretCost, the hash of a guest secret
+// that was made at a higher cost: guests created before the cost was lowered
+// would otherwise pay the old price on every renewal until the sweep takes
+// them. It is called once the secret has been verified against p's hash, for
+// a guest only, and it is best effort: the login has already succeeded, and
+// a hash left as it was is tried again at the next one.
+func (s *Service) cheapenGuestHash(ctx context.Context, p *Player, secret string) {
+	cost, err := auth.HashCost(p.PasswordHash)
+	if err != nil || cost <= auth.SecretCost {
+		return
+	}
+	hash, err := auth.HashSecret(secret)
+	if err == nil {
+		err = s.repo.ReplaceGuestSecretHash(ctx, p.ID, p.PasswordHash, hash)
+	}
+	if err != nil {
+		s.log.Warn("failed to rewrite a guest secret's hash", zap.Error(err), zap.String("player_id", p.ID.String()))
+		return
+	}
+	p.PasswordHash = hash
 }
 
 // newGuestSecret returns guestSecretBytes of randomness as unpadded
