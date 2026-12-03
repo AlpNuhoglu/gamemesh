@@ -29,6 +29,9 @@ type Service struct {
 	// guestTTL is the lifetime of a guest's token; zero means guest accounts
 	// are off (see WithGuests).
 	guestTTL time.Duration
+	// renames limits name changes per account; nil means no limit (see
+	// WithRenameLimit).
+	renames RenameLimiter
 	// now and guestName are replaced in tests.
 	now       func() time.Time
 	guestName func() (string, error)
@@ -55,7 +58,19 @@ type RegisterInput struct {
 }
 
 // Register creates a player with default stats and a bcrypt-hashed password.
+//
+// A registered name is a name a person chose, and registration is open, so
+// the blocklist, the reserved names and the case-insensitive uniqueness of
+// chosen names apply here too: otherwise whoever was refused a name on a
+// rename would register it instead. The shape stays registration's own (3 to
+// 32, the handler's binding).
 func (s *Service) Register(ctx context.Context, in RegisterInput) (*Player, error) {
+	if err := checkNameAllowed(in.Username); err != nil {
+		return nil, err
+	}
+	if err := s.nameIsFree(ctx, in.Username, uuid.Nil); err != nil {
+		return nil, err
+	}
 	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
 		return nil, err
@@ -95,11 +110,13 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (*Player, erro
 // is how it renews its token. What it gets back is again a guest's token:
 // the short lifetime and the guest claim follow the account, not the route.
 // With guest accounts off, a guest account cannot log in.
+//
+// The identifier is a username, an e-mail address or a player id. A guest
+// renews by its id: its name can change, and a renewal that named the account
+// by a name it no longer has would be refused, which the client could only
+// read as "the account is gone".
 func (s *Service) Login(ctx context.Context, identifier, password string) (*Session, error) {
-	p, err := s.repo.GetByUsername(ctx, identifier)
-	if errors.Is(err, ErrNotFound) {
-		p, err = s.repo.GetByEmail(ctx, identifier)
-	}
+	p, err := s.findForLogin(ctx, identifier)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return nil, ErrInvalidCredentials
@@ -113,6 +130,7 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (*Sess
 		if s.guestTTL <= 0 {
 			return nil, ErrInvalidCredentials
 		}
+		s.cheapenGuestHash(ctx, p, password)
 		return s.guestSession(ctx, p, true)
 	}
 
@@ -127,6 +145,31 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (*Sess
 	s.log.Info("player logged in", zap.String("player_id", p.ID.String()))
 	return &Session{Token: issued.Token, ExpiresAt: issued.ExpiresAt, Player: p}, nil
 }
+
+// findForLogin is the account an identifier names, or ErrNotFound.
+//
+// A player id is accepted in its canonical form only: 36 characters, with
+// the hyphens. A string of that form cannot be a username (longer than a
+// username may be, and a username has no hyphen) nor an e-mail address (no
+// "@"), so it names an account by id and nothing else; no account can be
+// reached, or hidden, by registering a name that looks like someone's id.
+// The other spellings uuid.Parse accepts are not ids here: 32 hex digits
+// without hyphens is a possible username.
+func (s *Service) findForLogin(ctx context.Context, identifier string) (*Player, error) {
+	if len(identifier) == canonicalUUIDLen {
+		if id, err := uuid.Parse(identifier); err == nil {
+			return s.repo.GetByID(ctx, id)
+		}
+	}
+	p, err := s.repo.GetByUsername(ctx, identifier)
+	if errors.Is(err, ErrNotFound) {
+		p, err = s.repo.GetByEmail(ctx, identifier)
+	}
+	return p, err
+}
+
+// canonicalUUIDLen is the length of "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx".
+const canonicalUUIDLen = 36
 
 // Logout revokes the session for the given JTI.
 // Logout revokes the session and announces it so open WebSocket connections
@@ -209,33 +252,91 @@ type UpdateInput struct {
 }
 
 // UpdateProfile applies partial updates to a player's own profile.
+//
+// A new username follows the rules for chosen names (namepolicy.go), must
+// not be another player's in any letter case, and counts against the
+// account's name changes of the hour. Only a change that happens counts: a
+// refused name does not, and neither does a request that changes nothing
+// (the name the player already has, or no field at all), which is answered
+// with the profile as it is; nothing is written and no event is sent.
 func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in UpdateInput) (*Player, error) {
 	p, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	// A guest's name is the server's; letting it be changed would bring back
-	// the moderation the generated names exist to avoid. The row decides,
-	// whatever the caller's token says.
-	if p.IsGuest {
+	// A guest may change its name and nothing else. It has no e-mail address
+	// (the one in its row is a placeholder) and cannot give itself one: a
+	// request that carries one is refused whole, even if it also carries a
+	// name. The row decides who is a guest, whatever the caller's token says.
+	if p.IsGuest && in.Email != nil {
 		return nil, ErrGuestProfile
 	}
-	if in.Username != nil {
-		p.Username = *in.Username
+	rename := in.Username != nil && *in.Username != p.Username
+	readdress := in.Email != nil && *in.Email != p.Email
+	if !rename && !readdress {
+		return p, nil
 	}
-	if in.Email != nil {
-		p.Email = *in.Email
+	// The row is changed on a copy: a refused change leaves p as it was read.
+	updated := *p
+	if rename {
+		if err := checkChosenName(*in.Username); err != nil {
+			return nil, err
+		}
+		if err := s.nameIsFree(ctx, *in.Username, p.ID); err != nil {
+			return nil, err
+		}
+		updated.Username = *in.Username
 	}
-	e, err := events.New(events.TypePlayerUpdated, events.PlayerUpdatedPayload{
-		PlayerID: p.ID.String(),
-		Username: p.Username,
-		Email:    p.Email,
-	})
+	if readdress {
+		updated.Email = *in.Email
+	}
+	payload := events.PlayerUpdatedPayload{PlayerID: updated.ID.String(), Username: updated.Username}
+	if !updated.IsGuest {
+		payload.Email = updated.Email // a guest has none; its placeholder is not announced
+	}
+	e, err := events.New(events.TypePlayerUpdated, payload)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.UpdateWithOutbox(ctx, p, e, events.TopicPlayer); err != nil {
+	// The change is counted last, when nothing but the write can still
+	// refuse it, and uncounted if the write does.
+	ticket := ""
+	if rename && s.renames != nil {
+		var ok bool
+		ticket, ok, err = s.renames.Take(ctx, p.ID.String(), s.now())
+		if err != nil {
+			s.log.Warn("failed to count a name change", zap.Error(err), zap.String("player_id", p.ID.String()))
+			return nil, ErrRenameUnavailable
+		}
+		if !ok {
+			return nil, ErrRenameLimit
+		}
+	}
+	if err := s.repo.UpdateWithOutbox(ctx, &updated, e, events.TopicPlayer); err != nil {
+		if ticket != "" {
+			if backErr := s.renames.GiveBack(ctx, p.ID.String(), ticket); backErr != nil {
+				// The player is one change short for an hour.
+				s.log.Warn("failed to uncount a name change that did not happen", zap.Error(backErr), zap.String("player_id", p.ID.String()))
+			}
+		}
 		return nil, err
 	}
-	return p, nil
+	if rename {
+		s.log.Info("player renamed", zap.String("player_id", p.ID.String()), zap.String("username", updated.Username))
+	}
+	return &updated, nil
+}
+
+// nameIsFree answers ErrDuplicate when another player has the name in any
+// letter case. A player's own name does not stand in their way: changing
+// only its case is a rename like any other.
+func (s *Service) nameIsFree(ctx context.Context, name string, self uuid.UUID) error {
+	taken, err := s.repo.UsernameTaken(ctx, name, self)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return ErrDuplicate
+	}
+	return nil
 }

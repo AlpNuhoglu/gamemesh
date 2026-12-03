@@ -490,6 +490,47 @@ A change to the login answer, to `?token=` or to the `join` action has to
 change this check in the same pull request, and stay compatible with the
 release before it.
 
+### The database image
+
+Postgres runs `ghcr.io/alpnuhoglu/gamemesh-postgres`, which CI builds from
+`deployments/postgres/Dockerfile`: the official `postgres:16.16-alpine` plus
+the security fixes Alpine has published since that image was built. The
+official image is rebuilt rarely, and a fix waited there for weeks while its
+finding was accepted in `.trivyignore.yaml` again and again.
+
+CI publishes `gamemesh-postgres:<sha>` for every commit of `main`, but the
+deploy never sets it. `deployments/k8s/base/postgres.yaml` names one build by
+digest, and so do `docker-compose.yml` and the two integration tests: the
+Deployment's strategy is `Recreate`, so a new image stops the database, and
+that must be a change someone decides on, not a side effect of every merge.
+
+**Taking a fix** (the nightly `scan-third-party` job for the pinned image is
+red, or a floor has to be raised) is two pull requests:
+
+1. In `deployments/postgres/Dockerfile`, raise the floor of the package (or
+   let Dependabot move the base image). Its `docker (postgres)` job builds and
+   scans the result. Merge; `publish (postgres)` pushes
+   `gamemesh-postgres:<that commit>`.
+2. Read the new image's digest and write tag and digest into the four places
+   that name the image:
+
+   ```bash
+   SHA=$(git rev-parse origin/main)
+   docker buildx imagetools inspect ghcr.io/alpnuhoglu/gamemesh-postgres:$SHA --format '{{.Manifest.Digest}}'
+   git grep -l 'gamemesh-postgres:' -- deployments/k8s docker-compose.yml tests
+   ```
+
+   Merging this one restarts the database: the pod stops (SIGINT, a fast
+   shutdown: open transactions are rolled back, nothing is lost), the new
+   image is pulled and the server starts on the same volume. The services'
+   requests fail for that long and their connection pools reconnect; the
+   deploy waits for the rollout and runs its checks afterwards. Pick a quiet
+   moment, and check first that last night's backup exists ("Backups").
+
+A rollback of that deploy puts the previous image back, which is another
+restart. The data directory does not care which of the two runs: same
+PostgreSQL 16, same Alpine and musl.
+
 ### Monitoring
 
 Prometheus and Grafana run in the `monitoring` namespace

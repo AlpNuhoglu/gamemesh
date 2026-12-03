@@ -81,18 +81,21 @@ func (h *Handler) register(c *gin.Context) {
 	}
 	p, err := h.svc.Register(c.Request.Context(), RegisterInput(req))
 	if err != nil {
-		if errors.Is(err, ErrDuplicate) {
+		switch {
+		case errors.Is(err, ErrNameNotAllowed):
+			httpx.Error(c, http.StatusBadRequest, ErrNameNotAllowed.Error())
+		case errors.Is(err, ErrDuplicate):
 			httpx.Error(c, http.StatusConflict, ErrDuplicate.Error())
-			return
+		default:
+			httpx.Error(c, http.StatusInternalServerError, "registration failed")
 		}
-		httpx.Error(c, http.StatusInternalServerError, "registration failed")
 		return
 	}
 	httpx.Created(c, p)
 }
 
 type loginRequest struct {
-	// Identifier accepts username or email.
+	// Identifier accepts a username, an e-mail address or a player id.
 	Identifier string `json:"identifier" binding:"required,max=255"`
 	Password   string `json:"password" binding:"required,max=72"`
 }
@@ -209,8 +212,10 @@ func view(p *Player, own bool) *Player {
 	return &public
 }
 
+// updateRequest: what a username may be is the service's to say (the rules
+// for chosen names); the binding only bounds its size.
 type updateRequest struct {
-	Username *string `json:"username" binding:"omitempty,alphanum,min=3,max=32"`
+	Username *string `json:"username" binding:"omitempty,max=64"`
 	Email    *string `json:"email" binding:"omitempty,email,max=255"`
 }
 
@@ -236,8 +241,16 @@ func (h *Handler) updateProfile(c *gin.Context) {
 			httpx.Error(c, http.StatusNotFound, ErrNotFound.Error())
 		case errors.Is(err, ErrGuestProfile):
 			httpx.Error(c, http.StatusForbidden, ErrGuestProfile.Error())
+		case errors.Is(err, ErrNameInvalid):
+			httpx.Error(c, http.StatusBadRequest, ErrNameInvalid.Error())
+		case errors.Is(err, ErrNameNotAllowed):
+			httpx.Error(c, http.StatusBadRequest, ErrNameNotAllowed.Error())
 		case errors.Is(err, ErrDuplicate):
 			httpx.Error(c, http.StatusConflict, ErrDuplicate.Error())
+		case errors.Is(err, ErrRenameLimit):
+			httpx.Error(c, http.StatusTooManyRequests, ErrRenameLimit.Error())
+		case errors.Is(err, ErrRenameUnavailable):
+			httpx.Error(c, http.StatusServiceUnavailable, ErrRenameUnavailable.Error())
 		default:
 			httpx.Error(c, http.StatusInternalServerError, "update failed")
 		}

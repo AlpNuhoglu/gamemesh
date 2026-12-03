@@ -26,7 +26,7 @@ func startPostgres(t *testing.T) *gorm.DB {
 	t.Helper()
 	ctx := context.Background()
 
-	pgC, err := tcpostgres.Run(ctx, "postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106",
+	pgC, err := tcpostgres.Run(ctx, "ghcr.io/alpnuhoglu/gamemesh-postgres:da3facad66abe741087af100ad50d061281c7f50@sha256:f98e1208c21ea49914474bc7eac181f9dadce9a927e924f506d84c7e389200ab",
 		tcpostgres.WithDatabase("gamemesh_test"),
 		tcpostgres.WithUsername("test"),
 		tcpostgres.WithPassword("test"),

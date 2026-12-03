@@ -17,19 +17,20 @@
 # floor when the base image's digest moves to one that already has the
 # version.
 #
-# Nothing runs this image yet: the manifests still name the official one. They
-# will name this one by digest, not by the commit it was built from: the
-# database restarts when its image changes, so that has to be a change
-# someone makes, not something every deploy does. CI publishes an image for
-# each commit of main all the same (gamemesh-postgres:<sha>); the one that
-# runs is the one whose digest the manifest pins. To take a fix: raise the
-# floor here, merge, read the new image's digest from the registry, and move
-# the pinned digest in a second change.
+# The manifest, docker-compose and the integration tests name this image by
+# digest, not by the commit it was built from: the database restarts when its
+# image changes, so that has to be a change someone makes, not something
+# every deploy does. CI publishes an image for each commit of main all the
+# same (gamemesh-postgres:<sha>); the one that runs is the one whose digest
+# deployments/k8s/base/postgres.yaml pins. To take a fix: raise the floor
+# here, merge, and move the pinned digest in a second change
+# (docs/deployment.md, "The database image"). The scan of the pinned image
+# (scan-third-party) says when that is due.
 #
 # Dependabot bumps the base's tag and digest; the major version stays 16 (a
 # new major needs a dump and restore, and pg_dump in the backup image has to
 # match it).
-FROM postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106
+FROM postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
 RUN apk add --no-cache \
       'libxml2>=2.13.9-r5' \
       'busybox>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \

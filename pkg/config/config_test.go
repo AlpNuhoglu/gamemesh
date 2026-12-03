@@ -196,6 +196,7 @@ func TestGameClientIsOffUnlessSet(t *testing.T) {
 		assert.True(t, cfg.GameClientEnabled)
 		assert.Equal(t, 2*time.Hour, cfg.JWTGuestExpiry)
 		assert.Equal(t, 20, cfg.GuestCreatePerHour)
+		assert.Equal(t, 3, cfg.RenamePerHour)
 		assert.Equal(t, 30*24*time.Hour, cfg.GuestRetention)
 		assert.Equal(t, time.Hour, cfg.SweepInterval)
 		assert.Equal(t, 500, cfg.SweepMaxPerRun)
