@@ -100,6 +100,129 @@ func TestTouchLastSeen(t *testing.T) {
 	assert.ErrorIs(t, repo.TouchLastSeen(ctx, uuid.New(), at), player.ErrNotFound)
 }
 
+func updatedEvent(t *testing.T, p *player.Player) events.Event {
+	t.Helper()
+	e, err := events.New(events.TypePlayerUpdated, events.PlayerUpdatedPayload{PlayerID: p.ID.String(), Username: p.Username})
+	require.NoError(t, err)
+	return e
+}
+
+// A profile update writes the name and the address and nothing else. What
+// changed in the row after the caller read it (a login rewrote the secret's
+// hash, a token was taken) is not put back by a rename.
+func TestProfileUpdateWritesOnlyTheProfile(t *testing.T) {
+	db := startPostgres(t)
+	repo := newRepo(db)
+	ctx := context.Background()
+
+	p := &player.Player{Username: "SwiftFox4821", Email: "x@guest.invalid", PasswordHash: "hash-at-12", IsGuest: true, Stats: &player.Stats{Rank: 1000}}
+	require.NoError(t, repo.Create(ctx, p))
+	read, err := repo.GetByID(ctx, p.ID)
+	require.NoError(t, err)
+
+	// Between the read and the write: a login.
+	at := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, repo.ReplaceGuestSecretHash(ctx, p.ID, "hash-at-12", "hash-at-4"))
+	require.NoError(t, repo.TouchLastSeen(ctx, p.ID, at))
+	require.NoError(t, db.Exec(`UPDATE player_stats SET score = 70 WHERE player_id = ?`, p.ID).Error)
+
+	renamed := *read
+	renamed.Username = "Zeynep42"
+	require.NoError(t, repo.UpdateWithOutbox(ctx, &renamed, updatedEvent(t, &renamed), events.TopicPlayer))
+
+	after, err := repo.GetByID(ctx, p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Zeynep42", after.Username)
+	assert.Equal(t, "x@guest.invalid", after.Email)
+	assert.Equal(t, "hash-at-4", after.PasswordHash, "the rename put the old hash back")
+	require.NotNil(t, after.LastSeenAt, "the rename erased the time of the last token")
+	assert.True(t, at.Equal(*after.LastSeenAt))
+	assert.True(t, after.IsGuest)
+	assert.True(t, after.CreatedAt.Equal(read.CreatedAt))
+	assert.True(t, after.UpdatedAt.After(read.UpdatedAt), "a rename is a profile change, but updated_at did not move")
+	require.NotNil(t, after.Stats)
+	assert.Equal(t, int64(70), after.Stats.Score, "the rename put the old stats back")
+	assert.Equal(t, int64(1), count(t, db, `SELECT count(*) FROM outbox_events WHERE event_type = ?`, events.TypePlayerUpdated))
+
+	// A name someone else has is a duplicate, and announces nothing.
+	other := &player.Player{Username: "alice", Email: "alice@example.com", PasswordHash: "hash"}
+	require.NoError(t, repo.Create(ctx, other))
+	taken := *after
+	taken.Username = "alice"
+	assert.ErrorIs(t, repo.UpdateWithOutbox(ctx, &taken, updatedEvent(t, &taken), events.TopicPlayer), player.ErrDuplicate)
+
+	// A row that is gone says so, and announces nothing.
+	ghost := player.Player{ID: uuid.New(), Username: "Nobody1", Email: "nobody@example.com"}
+	assert.ErrorIs(t, repo.UpdateWithOutbox(ctx, &ghost, updatedEvent(t, &ghost), events.TopicPlayer), player.ErrNotFound)
+	assert.Equal(t, int64(1), count(t, db, `SELECT count(*) FROM outbox_events WHERE event_type = ?`, events.TypePlayerUpdated))
+}
+
+// A username is taken in every letter case, by anyone but the player the
+// question is asked for. (The column's own constraint is case-sensitive: the
+// two names below can both be stored, which is why the check exists.)
+func TestUsernameTakenIgnoresCase(t *testing.T) {
+	db := startPostgres(t)
+	repo := newRepo(db)
+	ctx := context.Background()
+
+	fox := &player.Player{Username: "SwiftFox", Email: "fox@example.com", PasswordHash: "hash"}
+	require.NoError(t, repo.Create(ctx, fox))
+	taken := func(name string, except uuid.UUID) bool {
+		got, err := repo.UsernameTaken(ctx, name, except)
+		require.NoError(t, err)
+		return got
+	}
+
+	for _, name := range []string{"SwiftFox", "swiftfox", "SWIFTFOX", "sWiFtFoX"} {
+		assert.True(t, taken(name, uuid.Nil), name)
+		assert.True(t, taken(name, uuid.New()), "for another player: %s", name)
+		assert.False(t, taken(name, fox.ID), "for the player who has it: %s", name)
+	}
+	for _, name := range []string{"SwiftFo", "SwiftFox1", "wiftFox", "Swift_ox", "Swift%", "%", ""} {
+		assert.False(t, taken(name, uuid.Nil), "%q", name)
+	}
+
+	// The constraint alone lets the look-alike in.
+	require.NoError(t, repo.Create(ctx, &player.Player{Username: "swiftfox", Email: "other@example.com", PasswordHash: "hash"}))
+	assert.True(t, taken("SwiftFox", fox.ID), "the look-alike that got in is not seen")
+}
+
+// The rewrite of a guest secret's hash is a compare-and-set: it happens only
+// for a guest's row that still holds the hash the caller verified.
+func TestReplaceGuestSecretHash(t *testing.T) {
+	db := startPostgres(t)
+	repo := newRepo(db)
+	ctx := context.Background()
+
+	guest := &player.Player{Username: "SwiftFox4821", Email: "x@guest.invalid", PasswordHash: "old", IsGuest: true}
+	member := &player.Player{Username: "alice", Email: "alice@example.com", PasswordHash: "old"}
+	require.NoError(t, repo.Create(ctx, guest))
+	require.NoError(t, repo.Create(ctx, member))
+	hashOf := func(id uuid.UUID) string {
+		p, err := repo.GetByID(ctx, id)
+		require.NoError(t, err)
+		return p.PasswordHash
+	}
+	before, err := repo.GetByID(ctx, guest.ID)
+	require.NoError(t, err)
+
+	// Not the hash the row holds: nothing happens, and that is not an error.
+	require.NoError(t, repo.ReplaceGuestSecretHash(ctx, guest.ID, "something else", "new"))
+	assert.Equal(t, "old", hashOf(guest.ID))
+	// A registered player's password hash is out of its reach.
+	require.NoError(t, repo.ReplaceGuestSecretHash(ctx, member.ID, "old", "new"))
+	assert.Equal(t, "old", hashOf(member.ID), "a registered player's password hash was replaced")
+	// Nobody's row.
+	require.NoError(t, repo.ReplaceGuestSecretHash(ctx, uuid.New(), "old", "new"))
+
+	require.NoError(t, repo.ReplaceGuestSecretHash(ctx, guest.ID, "old", "new"))
+	assert.Equal(t, "new", hashOf(guest.ID))
+	assert.Equal(t, "old", hashOf(member.ID), "another row was touched")
+	after, err := repo.GetByID(ctx, guest.ID)
+	require.NoError(t, err)
+	assert.True(t, before.UpdatedAt.Equal(after.UpdatedAt), "rewriting the hash counted as a profile change")
+}
+
 func TestDeleteWithOutbox(t *testing.T) {
 	db := startPostgres(t)
 	repo := newRepo(db)

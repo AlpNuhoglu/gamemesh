@@ -90,7 +90,8 @@ func run() int {
 	sessions := player.NewSessionStore(rdb)
 	// Guest accounts exist only with the release flag on: without the option
 	// none can be created and none can log in.
-	var opts []player.Option
+	// Name changes are counted per account, for every account.
+	opts := []player.Option{player.WithRenameLimit(player.NewRenameLimiter(rdb, cfg.RenamePerHour))}
 	if cfg.GameClientEnabled {
 		opts = append(opts, player.WithGuests(cfg.JWTGuestExpiry))
 	}

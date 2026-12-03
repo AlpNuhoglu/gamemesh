@@ -35,6 +35,9 @@ type Repository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*Player, error)
 	GetByUsername(ctx context.Context, username string) (*Player, error)
 	GetByEmail(ctx context.Context, email string) (*Player, error)
+	// UsernameTaken reports whether a player other than except has this
+	// username in any letter case ("SwiftFox" takes "swiftfox" too).
+	UsernameTaken(ctx context.Context, username string, except uuid.UUID) (bool, error)
 	Update(ctx context.Context, p *Player) error
 	UpdateWithOutbox(ctx context.Context, p *Player, e events.Event, topic string) error
 	// PublishEvent writes an event to the outbox on its own, for events with no
@@ -42,6 +45,10 @@ type Repository interface {
 	PublishEvent(ctx context.Context, e events.Event, topic string) error
 	// TouchLastSeen records that the player took a token at the given time.
 	TouchLastSeen(ctx context.Context, id uuid.UUID, at time.Time) error
+	// ReplaceGuestSecretHash stores a new hash of a guest's secret in place
+	// of the given one. It changes nothing unless the row is a guest's and
+	// still holds oldHash, and that is not an error.
+	ReplaceGuestSecretHash(ctx context.Context, id uuid.UUID, oldHash, newHash string) error
 	// DeleteWithOutbox deletes the player, stats included, and writes the
 	// event in the same transaction. ErrNotFound if there is no such player.
 	DeleteWithOutbox(ctx context.Context, id uuid.UUID, e events.Event, topic string) error
@@ -101,11 +108,22 @@ func (r *gormRepository) CreateWithOutbox(ctx context.Context, p *Player, e even
 	}))
 }
 
-// UpdateWithOutbox saves the player and inserts the outbox row in one transaction.
+// UpdateWithOutbox writes the player's profile and inserts the outbox row in
+// one transaction. ErrNotFound if the row is gone.
+//
+// The profile is the username and the e-mail address, and those two columns
+// are all it writes. It used to save the whole row as the caller had read
+// it, which put back whatever had changed in between: a secret's hash that a
+// login had just rewritten, the time of the last token. A rename has no
+// business with either.
 func (r *gormRepository) UpdateWithOutbox(ctx context.Context, p *Player, e events.Event, topic string) error {
 	return translate(r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Save(p).Error; err != nil {
-			return err
+		res := tx.Model(p).Select("username", "email").Updates(p)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
 		}
 		return r.out.WithTx(tx).Publish(ctx, topic, e)
 	}))
@@ -142,6 +160,24 @@ func (r *gormRepository) GetByEmail(ctx context.Context, email string) (*Player,
 	return &p, nil
 }
 
+// UsernameTaken compares in lower case. Usernames are ASCII letters and
+// digits, so lower() does the same in every database locale.
+//
+// This is a check before the write, not a constraint: the unique constraint
+// on the column is case-sensitive, and two requests at the same moment can
+// both pass here and take "SwiftFox" and "swiftfox". A unique index on
+// lower(username) would close that, but creating it fails if the table
+// already holds two such names, which cannot be known for production without
+// looking into its database (design document, section 11). No index serves
+// the comparison either; it reads the table, which is small.
+func (r *gormRepository) UsernameTaken(ctx context.Context, username string, except uuid.UUID) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&Player{}).
+		Where("lower(username) = lower(?) AND id <> ?", username, except).
+		Limit(1).Count(&n).Error
+	return n > 0, translate(err)
+}
+
 // TouchLastSeen sets last_seen_at alone: it is not a profile change, so
 // updated_at stays what it was.
 func (r *gormRepository) TouchLastSeen(ctx context.Context, id uuid.UUID, at time.Time) error {
@@ -153,6 +189,18 @@ func (r *gormRepository) TouchLastSeen(ctx context.Context, id uuid.UUID, at tim
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ReplaceGuestSecretHash is a compare-and-set on password_hash. The two
+// conditions are the safety of the one place that writes a hash outside
+// registration: "is_guest" means a registered player's password hash can
+// never be replaced through it, and "password_hash = old" means the hash that
+// is replaced is the one the caller verified the secret against. Like
+// TouchLastSeen it is not a profile change, so updated_at stays.
+func (r *gormRepository) ReplaceGuestSecretHash(ctx context.Context, id uuid.UUID, oldHash, newHash string) error {
+	return translate(r.db.WithContext(ctx).Model(&Player{}).
+		Where("id = ? AND is_guest AND password_hash = ?", id, oldHash).
+		UpdateColumn("password_hash", newHash).Error)
 }
 
 func (r *gormRepository) DeleteWithOutbox(ctx context.Context, id uuid.UUID, e events.Event, topic string) error {

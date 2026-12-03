@@ -239,27 +239,6 @@ func TestGuestsOff(t *testing.T) {
 	assert.ErrorIs(t, err, ErrInvalidCredentials)
 }
 
-func TestGuestCannotChangeItsProfile(t *testing.T) {
-	f := newGuestFixture(WithGuests(testGuestTTL))
-	ctx := context.Background()
-	guest, err := f.svc.CreateGuest(ctx)
-	require.NoError(t, err)
-	name := guest.Player.Username
-	eventsBefore := len(f.repo.events)
-
-	rude := "SomethingRude"
-	_, err = f.svc.UpdateProfile(ctx, guest.Player.ID, UpdateInput{Username: &rude})
-	require.ErrorIs(t, err, ErrGuestProfile)
-	address := "someone@example.com"
-	_, err = f.svc.UpdateProfile(ctx, guest.Player.ID, UpdateInput{Email: &address})
-	require.ErrorIs(t, err, ErrGuestProfile)
-
-	stored, err := f.repo.GetByID(ctx, guest.Player.ID)
-	require.NoError(t, err)
-	assert.Equal(t, name, stored.Username)
-	assert.Len(t, f.repo.events, eventsBefore, "a refused change still announced an update")
-}
-
 // Every name the generator can make must be a valid username: letters and
 // digits only, within the column's length. All 2,304 word pairs are checked.
 func TestGuestNamesAreValidUsernames(t *testing.T) {
@@ -342,10 +321,12 @@ func TestGuestEndpoint(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.NotContains(t, w.Body.String(), "guest.invalid")
 
-	// And the name stays the server's.
-	w = doReq(r, http.MethodPut, "/players/"+body.Player.ID, `{"username":"SomethingRude"}`,
-		map[string]string{middleware.HeaderUserID: body.Player.ID})
-	assert.Equal(t, http.StatusForbidden, w.Code)
+	// The answer is enough to renew by id as well, which is what a client
+	// does from now on: the name can change, the id cannot.
+	login, err = json.Marshal(map[string]string{"identifier": body.Player.ID, "password": body.Secret})
+	require.NoError(t, err)
+	w = doReq(r, http.MethodPost, "/auth/login", string(login), nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
 // Without the release flag the route does not exist.
@@ -354,4 +335,125 @@ func TestGuestEndpointIsAbsentWithoutTheFlag(t *testing.T) {
 	w := doReq(r, http.MethodPost, "/auth/guest", "", nil)
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Empty(t, f.repo.players)
+}
+
+// A guest's secret is hashed at bcrypt's lowest cost, a registered player's
+// password at 12. The cost is read out of each stored hash.
+func TestGuestSecretIsHashedAtTheLowestCost(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	cost, err := auth.HashCost(guest.Player.PasswordHash)
+	require.NoError(t, err)
+	assert.Equal(t, 4, cost, "the guest secret's hash")
+
+	member, err := f.svc.Register(ctx, RegisterInput{Username: "alice", Email: "alice@example.com", Password: "password123"})
+	require.NoError(t, err)
+	cost, err = auth.HashCost(member.PasswordHash)
+	require.NoError(t, err)
+	assert.Equal(t, 12, cost, "a registered player's password hash")
+}
+
+// asOldGuest stores the guest's secret the way guests made before the cost
+// was lowered have it: hashed at the password cost.
+func asOldGuest(t *testing.T, f *guestFixture, guest *GuestSession) string {
+	t.Helper()
+	old, err := auth.HashPassword(guest.Secret)
+	require.NoError(t, err)
+	stored, err := f.repo.GetByID(context.Background(), guest.Player.ID)
+	require.NoError(t, err)
+	stored.PasswordHash = old
+	return old
+}
+
+// Guests that exist today have their secret hashed at cost 12. They must keep
+// logging in: bcrypt reads the cost from the hash, not from the code.
+func TestAGuestHashedAtThePasswordCostStillLogsIn(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	asOldGuest(t, f, guest)
+
+	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret+"x")
+	assert.ErrorIs(t, err, ErrInvalidCredentials)
+	session, err := f.svc.Login(ctx, guest.Player.Username, guest.Secret)
+	require.NoError(t, err)
+	assert.Equal(t, guest.Player.ID, session.Player.ID)
+}
+
+func storedCost(t *testing.T, f *guestFixture, guest *GuestSession) int {
+	t.Helper()
+	stored, err := f.repo.GetByID(context.Background(), guest.Player.ID)
+	require.NoError(t, err)
+	cost, err := auth.HashCost(stored.PasswordHash)
+	require.NoError(t, err)
+	return cost
+}
+
+// The first successful login of such a guest rewrites its hash at the lowest
+// cost, so it stops paying the old price. A refused login rewrites nothing,
+// the secret keeps working afterwards, and a hash that is already cheap is
+// left alone.
+func TestLoginCheapensAnOldGuestHash(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	old := asOldGuest(t, f, guest)
+
+	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret+"x")
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	assert.Equal(t, 12, storedCost(t, f, guest), "a refused login rewrote the hash")
+	assert.Zero(t, f.repo.rehashes)
+
+	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret)
+	require.NoError(t, err)
+	assert.Equal(t, 4, storedCost(t, f, guest), "the hash was not rewritten at the lowest cost")
+	stored, err := f.repo.GetByID(ctx, guest.Player.ID)
+	require.NoError(t, err)
+	assert.NotEqual(t, old, stored.PasswordHash)
+	assert.True(t, auth.CheckPassword(stored.PasswordHash, guest.Secret), "the new hash is not the secret's")
+	assert.False(t, auth.CheckPassword(stored.PasswordHash, guest.Secret+"x"))
+
+	_, err = f.svc.Login(ctx, guest.Player.Username, guest.Secret)
+	require.NoError(t, err, "the secret stopped working after the rewrite")
+	assert.Equal(t, 1, f.repo.rehashes, "a hash that is already cheap was rewritten again")
+}
+
+// A registered player's password hash is never touched by a login, whatever
+// its cost: the rewrite is for guests only.
+func TestLoginNeverRewritesAPasswordHash(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+	member, err := f.svc.Register(ctx, RegisterInput{Username: "alice", Email: "alice@example.com", Password: "password123"})
+	require.NoError(t, err)
+	hash := member.PasswordHash
+
+	_, err = f.svc.Login(ctx, "alice", "password123")
+	require.NoError(t, err)
+	stored, err := f.repo.GetByID(ctx, member.ID)
+	require.NoError(t, err)
+	assert.Equal(t, hash, stored.PasswordHash)
+	assert.Zero(t, f.repo.rehashes)
+}
+
+// The rewrite is best effort: a guest whose hash could not be rewritten is
+// logged in all the same, with the old hash still in place.
+func TestLoginSurvivesAFailedHashRewrite(t *testing.T) {
+	f := newGuestFixture(WithGuests(testGuestTTL))
+	ctx := context.Background()
+	guest, err := f.svc.CreateGuest(ctx)
+	require.NoError(t, err)
+	old := asOldGuest(t, f, guest)
+
+	f.repo.rehashErr = errors.New("database down")
+	session, err := f.svc.Login(ctx, guest.Player.Username, guest.Secret)
+	require.NoError(t, err)
+	assert.NotEmpty(t, session.Token)
+	stored, err := f.repo.GetByID(ctx, guest.Player.ID)
+	require.NoError(t, err)
+	assert.Equal(t, old, stored.PasswordHash)
 }
