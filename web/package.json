@@ -13,9 +13,9 @@
     "latency": "playwright test -c playwright.latency.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "typescript": "7.0.2",
-    "vite": "8.4.0",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   }
 }
