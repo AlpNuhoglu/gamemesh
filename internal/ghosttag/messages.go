@@ -8,7 +8,7 @@ package ghosttag
 //	                {"t":"ping","cts":173168}
 //	room → others   {"t":"pos","from":"p_9f2a","sts":173168040,"x":120.4,"y":-45.2,"vx":180,"vy":-90}
 //	room → sender   {"t":"pong","cts":173168,"sts":173168040}
-//	                {"t":"clamp","x":118,"y":-44,"theta":1.52}
+//	                {"t":"clamp","seq":142,"x":118,"y":-44,"theta":1.52}
 //	room → all      {"t":"snap",...} {"t":"half_end",...} {"t":"match_end",...}
 //
 // The outbound pos carries no client claim: from is the server's identity of
@@ -130,8 +130,13 @@ type pongMsg struct {
 	Sts int64   `json:"sts"`
 }
 
+// clampMsg is the server's position for a player after a correction. Seq
+// names the pos packet that position belongs to, so that the client can put
+// what it did after that packet back on top (section 3.1); it is left out
+// when there is no packet to name.
 type clampMsg struct {
 	T     string  `json:"t"`
+	Seq   *int64  `json:"seq,omitempty"`
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
 	Theta float64 `json:"theta"`
