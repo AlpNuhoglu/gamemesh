@@ -73,6 +73,7 @@ func TestConfigValidateRejects(t *testing.T) {
 		"slack negative":        func(c *Config) { c.SlackMax = -1 },
 		"dtinitial zero":        func(c *Config) { c.DtInitial = 0 },
 		"move epsilon negative": func(c *Config) { c.MoveEpsilon = -1e-3 },
+		"turn slack negative":   func(c *Config) { c.TurnSlackMax = -0.1 },
 		"dtinitial above dtmax": func(c *Config) { c.DtInitial = c.DtMax + time.Millisecond },
 		"shrink longer than half": func(c *Config) {
 			c.TShrink = c.THalf + time.Second

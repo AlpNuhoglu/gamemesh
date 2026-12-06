@@ -403,7 +403,7 @@ func (r *room) placeAtSpawn(at time.Time, seed bool) {
 		if p.role == roleHunter {
 			self, other = hunter, runner
 		}
-		p.mot = motion{pos: self, theta: math.Atan2(other.Y-self.Y, other.X-self.X), slack: r.cfg.SlackMax}
+		p.mot = motion{pos: self, theta: math.Atan2(other.Y-self.Y, other.X-self.X), slack: r.cfg.SlackMax, turnSlack: r.cfg.TurnSlackMax}
 		p.hist.reset()
 		if seed {
 			p.hist.push(sample{ts: at, p: p.mot.pos})

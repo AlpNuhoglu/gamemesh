@@ -1394,9 +1394,9 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   2–3 birim büyür. İstemci `clamp` mesajını uygulayınca kapanır; `clamp` en
   fazla 400 ms'de bir gönderildiği için bu, en kötü durumda ~10 paketlik bir
   sapmadır.
-- **Keskin dönen kaçak, ağ olmasa da sık düzeltilir** (2026-12-06'ya kadar;
-  dönüş payı ve doğrusal dönüş bedeli bunun içindir, bölüm 18; sonrası kod
-  değişikliğiyle ölçülür). Yukarıdaki durum
+- **Keskin dönen kaçak, ağ olmasa da sık düzeltiliyordu** (2026-12-06'ya
+  kadar; dönüş payı ve doğrusal dönüş bedelinden beri aynı ölçümde hiç
+  düzeltilmiyor, bölüm 18). Öncesi: yukarıdaki durum
   için paketlerin kümelenmesi gerekmez (ölçüm 2026-12-05, bölüm 17). İstemci
   tam sunucunun sınırında döner (`ω_max`), kare başına; sunucu ise dönüşü
   paket başına, varış aralığıyla ölçer. 60 Hz çizen bir sayfanın 40 ms'lik
@@ -1437,8 +1437,7 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   bağlıydı. Ölçülen: 10 Hz'de 244,36; 25 Hz'de 253,74; 60 Hz'de 257,39;
   120 Hz'de 258,70 birim (`260 · (1 − α · ω_max / (π · hız))`); sık gönderen
   istemci dönerken en fazla %6 daha hızlıydı. Doğrusal dönüş bedeliyle
-  (bölüm 1.2) kural gereği her hızda 253,74'tür; ölçümü kod değişikliğiyle
-  yazılır.
+  (bölüm 1.2) ölçülen, dört hızda da 253,74 birimdir.
 - **Spawn sonrası ilk saniye küçük bir pay taşır.** İlk paket gerçek bekleme
   süresi yerine sabit `Δt_initial` (0,04 sn) ile ölçüldüğü için, taze
   spawn'dan sonraki ilk saniyede kat edilebilen mesafe `V + S_max`'i en fazla
@@ -1939,6 +1938,28 @@ gerçek tarayıcıda: dönen kaçağın düzeltme sayısı dakikada ~125'ten 10'
 altına, çekilmenin p95'i 3 birimin altına iner; avcı ve ağsız koşu
 bozulmaz. Bot taraması ve açılış bantları yeşil kalır. Ne çıkarsa
 `docs/latency.md`'ye yazılır.
+
+**Sonuç (2026-12-06).** Aynı ölçümle, gerçek tarayıcıda, değişiklikten önce
+ve sonra (`docs/latency.md`, "After the turn allowance"); kaçağın dakikadaki
+düzeltme sayısı ve çekilmenin p95'i:
+
+| Ağ (oyuncu başına) | Önce | Sonra |
+|---|---|---|
+| Yok | 122 / 2,22 | 0 |
+| 44 ms | 132 / 4,43 | 0 |
+| 44 ms, yön başına ± 5 ms | 131 / 4,44 | 0 |
+| 90 ms | 137 / 7,34 | 0 |
+
+"Sonra" iki kez koşuldu, ikisinde de sıfır; kaçak her koşuda 54 saniyede
+~13 770 birim yol aldı (saniyede 255), yani koşup dönüyordu. Avcı önce de
+sonra da hiç düzeltilmedi. Ölçüt tuttu. Sunucunun kendi sayacı sıfır
+değildir: "sonra" koşularının sekiz tam maçında işlenen 35 926 paketin 56'sı
+kırpıldı (%0,16); bunların ölçüm penceresinin dışında nerede oluştuğu
+izlenmedi. Ölçülen ayrıca: 1 saniyedeki en büyük dönüş, pay doluyken, 10,
+25, 60 ve 120 Hz'de `ω_max + P_max` = 4,45 rad; bot taraması 0/1440.
+
+Ölçülmeyen: gerçek oyuncular, gerçek mesafe, paket kaybı, fare ve dokunmatik
+kontrol (ölçüm klavyeyledir).
 
 **Sıra.** Bu doküman; sonra tek değişiklikte kural (Go ve TypeScript, vektör
 dosyasıyla birlikte), bot ve ölçüm. Kural iki dilde birlikte değişmek
