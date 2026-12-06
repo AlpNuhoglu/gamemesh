@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import vectors from "../../internal/ghosttag/testdata/validate_vectors.json";
 import { Game } from "../src/game/game";
-import { validateMove, type Prev } from "../src/game/predict";
+import { validateMove, wrapPi, type MoveResult, type Prev, type Vec } from "../src/game/predict";
 import { parseCfg, type Clamp, type Snap } from "../src/net/protocol";
 
 // The runner's corrections, in a model (design document, sections 17 and
@@ -42,6 +42,28 @@ interface Result {
   backward: number;
 }
 
+// The rule as it was before the turn allowance and the linear turn cost,
+// for the runner: the turn limited by the step's own time, and the turn
+// penalty a factor on the speed. It stands in for the side that has not
+// been deployed yet while the other already has.
+function oldRule(prev: Prev, raw: Vec, dtMs: number): MoveResult {
+  const dx = raw.x - prev.x;
+  const dy = raw.y - prev.y;
+  const dist = Math.hypot(dx, dy);
+  const dt = Math.max(0, Math.min(cfg.dt_max_ms, dtMs)) / 1000;
+  if (dist < cfg.move_eps) {
+    return { pos: { x: prev.x, y: prev.y }, theta: prev.theta, slack: Math.min(cfg.slack_max, prev.slack + cfg.v_runner * dt), turnSlack: 0, clamped: false };
+  }
+  const limit = cfg.omega_max * dt;
+  const turn = Math.max(-limit, Math.min(limit, wrapPi(Math.atan2(dy, dx) - prev.theta)));
+  const theta = wrapPi(prev.theta + turn);
+  const budget = cfg.v_runner * (1 - (cfg.alpha * Math.abs(turn)) / Math.PI) * dt;
+  const step = Math.min(dist, budget + prev.slack);
+  const pos = { x: prev.x + step * Math.cos(theta), y: prev.y + step * Math.sin(theta) };
+  const slack = Math.max(0, Math.min(cfg.slack_max, prev.slack + budget - step));
+  return { pos, theta, slack, turnSlack: 0, clamped: Math.hypot(pos.x - raw.x, pos.y - raw.y) > 1e-6 };
+}
+
 interface Setup {
   /** The delay in each direction. */
   oneWayMs: number;
@@ -52,14 +74,30 @@ interface Setup {
   /** The runner turns by 90° this often. */
   legMs?: number;
   frameMs?: number;
+  /** A client from before the rule changed (it does replay). */
+  oldClient?: boolean;
+  /** A server from before the rule changed. */
+  oldServer?: boolean;
 }
 
 // run plays 28 s of a runner on the keyboard: full speed, a 90° turn every
 // legMs (at 600 ms a square of 156 units, inside the arena).
-function run({ oneWayMs, namesPacket = true, turnSlackMax = TURN_SLACK_MAX, legMs = 600, frameMs = 1000 / 60 }: Setup): Result {
+function run({ oneWayMs, namesPacket = true, turnSlackMax = TURN_SLACK_MAX, legMs = 600, frameMs = 1000 / 60, oldClient = false, oldServer = false }: Setup): Result {
   const seconds = 28;
   const g = new Game("me", "room");
   g.onMessage(start, 0);
+  if (oldClient) {
+    // The old client's step: the old rule per frame, with no slack.
+    g.pred.step = function (c, input, dtMs) {
+      const len = (Math.min(1, Math.max(0, input.throttle)) * c.v_runner * Math.max(0, Math.min(c.dt_max_ms, dtMs))) / 1000;
+      const res = oldRule({ x: this.x, y: this.y, theta: this.theta, slack: 0 }, { x: this.x + input.dx * len, y: this.y + input.dy * len }, dtMs);
+      const moved = res.pos.x !== this.x || res.pos.y !== this.y;
+      this.x = res.pos.x;
+      this.y = res.pos.y;
+      this.theta = res.theta;
+      return moved;
+    };
+  }
   let server: Prev | null = null;
   let lastArrival = 0;
   let lastClamp = -Infinity;
@@ -104,7 +142,7 @@ function run({ oneWayMs, namesPacket = true, turnSlackMax = TURN_SLACK_MAX, legM
       if (server === null) {
         server = { x: pk.x, y: pk.y, theta: 0, slack: cfg.slack_max, turnSlack: turnSlackMax };
       } else {
-        const v = validateMove(cfg, server, pk, pk.at - lastArrival, "RUNNER", cfg.r0, turnSlackMax);
+        const v: MoveResult = oldServer ? oldRule(server, pk, pk.at - lastArrival) : validateMove(cfg, server, pk, pk.at - lastArrival, "RUNNER", cfg.r0, turnSlackMax);
         server = { x: v.pos.x, y: v.pos.y, theta: v.theta, slack: v.slack, turnSlack: v.turnSlack };
         if (v.clamped && pk.at - lastClamp >= CLAMP_INTERVAL_MS) {
           lastClamp = pk.at;
@@ -162,3 +200,22 @@ test("without the replay the same correction costs the round trip (the control)"
   expect(p95(far.pulls)).toBeGreaterThan(30);
   expect(far.backward).toBeGreaterThan(20);
 });
+
+test("while only one side is deployed the runner is no worse off than before", () => {
+  // A deploy rolls the server and the page out one after the other, and a
+  // page that is already open keeps its old code. Measured against both
+  // sides old, which is what was live before.
+  for (const oneWayMs of [0, 22, 45]) {
+    const before = run({ oneWayMs, oldClient: true, oldServer: true });
+    expect(before.clamps).toBeGreaterThan(40);
+    for (const mixed of [run({ oneWayMs, oldClient: true }), run({ oneWayMs, oldServer: true })]) {
+      expect(mixed.clamps).toBeLessThanOrEqual(before.clamps);
+      expect(sum(mixed.pulls)).toBeLessThanOrEqual(sum(before.pulls));
+      expect(mixed.backward).toBeLessThanOrEqual(before.backward);
+    }
+  }
+});
+
+function sum(a: number[]): number {
+  return a.reduce((x, y) => x + y, 0);
+}
