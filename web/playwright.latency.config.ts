@@ -11,5 +11,6 @@ import base from "./playwright.config";
 export default defineConfig({
   ...base,
   testDir: "bench",
+  testMatch: "latency.spec.ts",
   timeout: 900_000,
 });
