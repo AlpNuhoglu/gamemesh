@@ -1,40 +1,11 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { KEY, leaveQueue, stored } from "./helpers";
 
 // The renewal against the real server (section 3.6): a guest comes back
 // with a token that has run out, and its name was changed since the page
 // stored it. A client that renewed by the stored name would be answered
 // 401, take the account for a deleted one and open a new guest. The page
 // must come back as the same player, under the name the server has.
-
-const KEY = "ghosttag.identity";
-
-interface Stored {
-  playerId: string;
-  username: string;
-  token: string;
-  expiresAt: string;
-  secret: string;
-}
-
-async function stored(page: Page): Promise<Stored> {
-  const h = await page.waitForFunction((k) => window.localStorage.getItem(k), KEY, { timeout: 30_000 });
-  return JSON.parse((await h.jsonValue()) as string) as Stored;
-}
-
-/**
- * leaveQueue closes the page and takes its guest out of the queue. The page
- * queues the moment it loads, and a ticket left behind is paired with the
- * first player of the next test, who then waits for someone who is gone.
- */
-async function leaveQueue(page: Page, request: APIRequestContext): Promise<void> {
-  const raw = await page.evaluate((k) => window.localStorage.getItem(k), KEY).catch(() => null);
-  await page.close();
-  if (raw === null) return;
-  const res = await request.delete("/api/v1/queue", {
-    headers: { Authorization: `Bearer ${(JSON.parse(raw) as Stored).token}` },
-  });
-  expect([200, 404]).toContain(res.status()); // 404: it was in a room already, not queued
-}
 
 test.afterEach(async ({ page, request }) => {
   await leaveQueue(page, request);

@@ -203,7 +203,13 @@ matchmaker.onMatch = (room) => {
   document.body.dataset["room"] = room;
 };
 
-socket.onOpen = () => matchmaker.onSocketOpen();
+// data-opens counts the connections that have opened (and rejoined their
+// room, if any): the browser tests wait on it rather than on time.
+let opens = 0;
+socket.onOpen = () => {
+  document.body.dataset["opens"] = String(++opens);
+  matchmaker.onSocketOpen();
+};
 socket.onTrouble = (t) => {
   trouble = t;
 };
