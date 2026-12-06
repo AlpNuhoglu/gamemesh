@@ -127,16 +127,6 @@ function refreshBoardSoon(): void {
   }, 500);
 }
 
-/**
- * leaveFinishedRoom: after a match the socket is still in its room, and it
- * joins it again on every new connection. The server refuses a join of a
- * finished room (JoinRejected), and a refusal makes the matchmaker queue
- * by itself; so the room is left before the socket is reopened.
- */
-function leaveFinishedRoom(): void {
-  if (game !== null && game.room.state === "FINISHED") socket.leave();
-}
-
 // A socket that should carry a new token but could not be reopened, being
 // in a match then: it is reopened at the next chance out of a match.
 let reopenDue = false;
@@ -147,7 +137,6 @@ function reopenOutOfMatch(): void {
     return;
   }
   reopenDue = false;
-  leaveFinishedRoom();
   socket.reopen();
 }
 
@@ -177,9 +166,6 @@ async function renewEarly(): Promise<void> {
 async function rename(name: string): Promise<RenameResult> {
   renaming = true;
   try {
-    // On the match-end screen: out of the finished room before anything
-    // can reconnect.
-    leaveFinishedRoom();
     const r = await identity.rename(name);
     if (r === "ok" || r === "gone") reopenOutOfMatch();
     // Saved, but the token still carries the old name: one more try now,
@@ -240,6 +226,13 @@ function onGameEvent(g: Game, ev: GameEvent, before: string | null, now: number)
         matchmaker.start();
         return;
       }
+      // The match is over and so is the room: the socket joins its room
+      // again on every new connection, the server refuses a join of a
+      // finished room (JoinRejected), and the matchmaker reads a refusal as
+      // a room to give up on and looks again. Left now, a connection that
+      // drops on the end screen comes back without a search the player did
+      // not ask for.
+      socket.leave();
       showEnd(g);
       refreshBoardSoon();
       break;
@@ -255,7 +248,7 @@ function onGameEvent(g: Game, ev: GameEvent, before: string | null, now: number)
 screens.onPlayAgain = () => {
   cues.clear();
   canvas.clearEffects();
-  socket.leave();
+  socket.leave(); // already left at match_end; harmless if so
   game = null;
   delete document.body.dataset["room"];
   screens.looking("");
