@@ -4,13 +4,16 @@ import { Game } from "../src/game/game";
 import { validateMove, type Prev } from "../src/game/predict";
 import { parseCfg, type Clamp, type Snap } from "../src/net/protocol";
 
-// What the replay is for (design document, section 17): a runner who turns
-// hard is corrected about twice a second whatever the network, and each
-// correction used to cost the distance run during one round trip. Here the
-// client is the real Game; the server is the validation formula applied to
-// its packets as they arrive, with a clamp at most every 400 ms; the network
-// is a delay. Time is simulated one millisecond at a time, so a packet
-// carries the last frame before it and a clamp lands when it arrives.
+// The runner's corrections, in a model (design document, sections 17 and
+// 18). The client is the real Game; the server is the validation formula
+// applied to its packets as they arrive, with a clamp at most every 400 ms;
+// the network is a delay. Time is simulated one millisecond at a time, so a
+// packet carries the last frame before it and a clamp lands when it arrives.
+//
+// Two things are shown. With the server's turn allowance, a client that
+// turns frame by frame is not corrected at all. And when it is corrected
+// anyway (here: by a server without the allowance), the replay keeps the
+// correction from costing the distance run during a round trip.
 //
 // It is a model of the mechanism, not a measurement of the game: the
 // measurement with a browser and the real server is in docs/latency.md. It
@@ -21,6 +24,7 @@ import { parseCfg, type Clamp, type Snap } from "../src/net/protocol";
 
 const cfg = parseCfg(vectors.cfg)!;
 const CLAMP_INTERVAL_MS = 400; // the server's ClampInterval
+const TURN_SLACK_MAX = vectors.turn_slack_max; // the server's TurnSlackMax
 
 const start: Snap = {
   t: "snap", state: "HALF_1_ACTIVE", sts: 0, rem_ms: cfg.t_half_ms, r: cfg.r0, cfg,
@@ -38,14 +42,24 @@ interface Result {
   backward: number;
 }
 
-// run plays `seconds` of a runner on the keyboard at 60 Hz: full speed, a
-// 90° turn every 600 ms (a square of 156 units, inside the arena). oneWayMs
-// is the delay in each direction. namesPacket is the server of today; false
-// is a server from before the clamp carried seq.
-function run(oneWayMs: number, namesPacket: boolean, seconds = 28): Result {
+interface Setup {
+  /** The delay in each direction. */
+  oneWayMs: number;
+  /** False is a server from before the clamp carried seq. */
+  namesPacket?: boolean;
+  /** The server's turn allowance; 0 is a server from before it had one. */
+  turnSlackMax?: number;
+  /** The runner turns by 90° this often. */
+  legMs?: number;
+  frameMs?: number;
+}
+
+// run plays 28 s of a runner on the keyboard: full speed, a 90° turn every
+// legMs (at 600 ms a square of 156 units, inside the arena).
+function run({ oneWayMs, namesPacket = true, turnSlackMax = TURN_SLACK_MAX, legMs = 600, frameMs = 1000 / 60 }: Setup): Result {
+  const seconds = 28;
   const g = new Game("me", "room");
   g.onMessage(start, 0);
-  const frameMs = 1000 / 60;
   let server: Prev | null = null;
   let lastArrival = 0;
   let lastClamp = -Infinity;
@@ -80,7 +94,7 @@ function run(oneWayMs: number, namesPacket: boolean, seconds = 28): Result {
       nextSend += cfg.send_ms;
     }
     while (nextFrame <= ms) {
-      const dir = (Math.floor(nextFrame / 600) * Math.PI) / 2;
+      const dir = (Math.floor(nextFrame / legMs) * Math.PI) / 2;
       g.frame(nextFrame, nextFrame - lastFrame, { dx: Math.cos(dir), dy: Math.sin(dir), throttle: 1 });
       lastFrame = nextFrame;
       nextFrame += frameMs;
@@ -88,10 +102,10 @@ function run(oneWayMs: number, namesPacket: boolean, seconds = 28): Result {
     while (up.length > 0 && up[0]!.at <= ms) {
       const pk = up.shift()!;
       if (server === null) {
-        server = { x: pk.x, y: pk.y, theta: 0, slack: cfg.slack_max };
+        server = { x: pk.x, y: pk.y, theta: 0, slack: cfg.slack_max, turnSlack: turnSlackMax };
       } else {
-        const v = validateMove(cfg, server, pk, pk.at - lastArrival, "RUNNER", cfg.r0);
-        server = { x: v.pos.x, y: v.pos.y, theta: v.theta, slack: v.slack };
+        const v = validateMove(cfg, server, pk, pk.at - lastArrival, "RUNNER", cfg.r0, turnSlackMax);
+        server = { x: v.pos.x, y: v.pos.y, theta: v.theta, slack: v.slack, turnSlack: v.turnSlack };
         if (v.clamped && pk.at - lastClamp >= CLAMP_INTERVAL_MS) {
           lastClamp = pk.at;
           const msg: Clamp = { t: "clamp", x: round(server.x, 100), y: round(server.y, 100), theta: round(server.theta, 10000) };
@@ -114,23 +128,37 @@ function p95(a: number[]): number {
   return a[Math.min(a.length - 1, Math.floor(0.95 * a.length))]!;
 }
 
-test("with the replay a correction costs a few units, whatever the round trip", () => {
+test("with the server's turn allowance a client that turns per frame is not corrected", () => {
+  for (const oneWayMs of [0, 22, 45]) {
+    for (const legMs of [450, 600, 709]) {
+      for (const frameMs of [1000 / 60, 1000 / 144]) {
+        const r = run({ oneWayMs, legMs, frameMs });
+        expect(r.clamps, `${2 * oneWayMs} ms round trip, a turn every ${legMs} ms, ${Math.round(1000 / frameMs)} Hz`).toBe(0);
+      }
+    }
+  }
+});
+
+test("without the allowance the same runner is corrected about twice a second (the control)", () => {
+  // If this stops holding, the model no longer shows the problem and the
+  // test above proves nothing.
+  for (const oneWayMs of [0, 22, 45]) expect(run({ oneWayMs, turnSlackMax: 0 }).clamps).toBeGreaterThan(40);
+});
+
+test("a correction costs a few units with the replay, whatever the round trip", () => {
   for (const oneWayMs of [22, 45]) {
-    const r = run(oneWayMs, true);
-    // The corrections are still there: the replay does not remove them.
+    const r = run({ oneWayMs, turnSlackMax: 0 });
     expect(r.clamps).toBeGreaterThan(40);
     expect(p95(r.pulls)).toBeLessThan(6);
     expect(r.backward).toBe(0);
   }
 });
 
-test("without it the same runner is pulled back by the round trip (the control)", () => {
-  // If these stop holding, the model no longer shows the problem and the
-  // test above proves nothing.
-  const near = run(22, false);
+test("without the replay the same correction costs the round trip (the control)", () => {
+  const near = run({ oneWayMs: 22, turnSlackMax: 0, namesPacket: false });
   expect(near.clamps).toBeGreaterThan(40);
   expect(p95(near.pulls)).toBeGreaterThan(12);
-  const far = run(45, false);
+  const far = run({ oneWayMs: 45, turnSlackMax: 0, namesPacket: false });
   expect(p95(far.pulls)).toBeGreaterThan(30);
   expect(far.backward).toBeGreaterThan(20);
 });
