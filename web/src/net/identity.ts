@@ -3,13 +3,18 @@
 //
 // First visit: one POST /auth/guest, and {player id, username, token,
 // expires_at, secret} is kept in localStorage. The token lives two hours;
-// the client renews it with the secret through POST /auth/login, which is
-// the renewal table of section 3.6:
+// the client renews it through POST /auth/login with the player id and the
+// secret, which is the renewal table of section 3.6:
 //
 //   out of a match, under 10 minutes left  renew (the caller reopens the socket)
 //   a REST call answered 401              renew, repeat the call once
 //   the WebSocket closed with 1008        renew (socket.ts reconnects and rejoins)
 //   the renewal itself answered 401       drop the stored identity, new guest
+//
+// The renewal names the account by its player id, never by its name: a name
+// can change (section 16), and a login under a name the account no longer
+// has is a 401, which reads exactly like the last row and would cost the
+// player the account. The stored username is only what is shown.
 //
 // The player never sees any of it. The token and the secret are never
 // logged, and the secret only ever travels in a POST body.
@@ -96,9 +101,10 @@ export class Identity {
   }
 
   /**
-   * renew takes a new token with the secret. Concurrent callers share one
-   * renewal. A 401 means the account is gone (deleted, or swept): the stored
-   * identity is dropped and a new guest made.
+   * renew takes a new token with the player id and the secret. Concurrent
+   * callers share one renewal. A 401 means the account is gone (deleted, or
+   * swept): the stored identity is dropped and a new guest made. The answer
+   * carries the account's name as it is now, and that is what is stored.
    */
   renew(): Promise<StoredIdentity> {
     if (this.renewing !== null) return this.renewing;
@@ -106,7 +112,7 @@ export class Identity {
     if (cur === null) return this.createGuest();
     this.renewing = (async () => {
       try {
-        const a = await this.api.login(cur.username, cur.secret);
+        const a = await this.api.login(cur.playerId, cur.secret);
         this.renewals++;
         return this.save(a, cur.secret);
       } catch (e) {

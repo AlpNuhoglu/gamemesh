@@ -92,7 +92,10 @@ export class Api {
     return v as GuestAnswer;
   }
 
-  /** login renews a guest's token with its username and secret, in the body. */
+  /**
+   * login renews a guest's token: identifier is its player id, password its
+   * secret, both in the body.
+   */
   async login(identifier: string, password: string): Promise<TokenAnswer> {
     const v = await this.call("POST", "/api/v1/auth/login", { body: { identifier, password } });
     if (!isTokenAnswer(v)) throw new ApiError(500, "login: unexpected answer");

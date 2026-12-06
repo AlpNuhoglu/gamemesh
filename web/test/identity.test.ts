@@ -11,8 +11,19 @@ const iso = (ms: number) => new Date(ms).toISOString();
 let guests = 0;
 let logins = 0;
 
-/** server is a fake of the two auth endpoints. login answers loginStatus. */
-function server(loginStatus = 200, expiresIn = 2 * 3600_000) {
+// The account the stored identity belongs to, as the server has it. Its
+// name can differ from the stored one: it was changed since.
+const STORED_ID = "3f2b8c1e-6a4d-4e2f-9b1a-7c5d8e9f0a1b";
+const STORED_NAME = "SwiftFox4821";
+const STORED_SECRET = "the-secret";
+
+/**
+ * server is a fake of the two auth endpoints. login answers loginStatus, and
+ * when that is 200 it does what the real one does: the identifier is the
+ * account's player id or the name it has NOW (nameNow), the password its
+ * secret, anything else is a 401.
+ */
+function server(loginStatus = 200, expiresIn = 2 * 3600_000, nameNow = STORED_NAME) {
   guests = 0;
   logins = 0;
   return fakeFetch((c: Call) => {
@@ -30,9 +41,12 @@ function server(loginStatus = 200, expiresIn = 2 * 3600_000) {
       logins++;
       if (loginStatus !== 200) return { status: loginStatus, body: { error: "invalid credentials" } };
       const b = c.body as { identifier: string; password: string };
+      if ((b.identifier !== STORED_ID && b.identifier !== nameNow) || b.password !== STORED_SECRET) {
+        return { status: 401, body: { error: "invalid credentials" } };
+      }
       return {
         status: 200,
-        body: { token: `renewed-${logins}`, expires_at: iso(NOW + expiresIn), player: { id: "p-stored", username: b.identifier } },
+        body: { token: `renewed-${logins}`, expires_at: iso(NOW + expiresIn), player: { id: STORED_ID, username: nameNow } },
       };
     }
     return undefined;
@@ -40,7 +54,7 @@ function server(loginStatus = 200, expiresIn = 2 * 3600_000) {
 }
 
 function stored(expiresAt: number): StoredIdentity {
-  return { playerId: "p-stored", username: "SwiftFox4821", token: "old-token", expiresAt: iso(expiresAt), secret: "the-secret" };
+  return { playerId: STORED_ID, username: STORED_NAME, token: "old-token", expiresAt: iso(expiresAt), secret: STORED_SECRET };
 }
 
 function kvWith(id: StoredIdentity): MemoryKV {
@@ -74,7 +88,9 @@ describe("first visit", () => {
 });
 
 describe("row 1: out of a match with under 10 minutes left", () => {
-  test("renews with the username and the secret in the body", async () => {
+  // The identity in the store is in the shape the client has always
+  // written, so one stored before renewal went by id renews the same way.
+  test("renews with the player id and the secret in the body", async () => {
     const s = server();
     const kv = kvWith(stored(NOW + 3600_000));
     const idn = new Identity(new Api(s.fetch), kv);
@@ -82,7 +98,7 @@ describe("row 1: out of a match with under 10 minutes left", () => {
     const later = NOW + 3600_000 - EARLY_RENEWAL_MS + 1;
     expect(await idn.renewIfDue(later, false)).toBe(true);
     expect(s.calls).toHaveLength(1);
-    expect(s.calls[0]!.body).toEqual({ identifier: "SwiftFox4821", password: "the-secret" });
+    expect(s.calls[0]!.body).toEqual({ identifier: STORED_ID, password: STORED_SECRET });
     expect(JSON.parse(kv.getItem(STORAGE_KEY)!).token).toBe("renewed-1");
     // The secret is kept: the login answer does not carry it.
     expect(JSON.parse(kv.getItem(STORAGE_KEY)!).secret).toBe("the-secret");
@@ -172,8 +188,32 @@ describe("row 4: the renewal itself answered 401", () => {
     const idn = new Identity(new Api(s.fetch), kv);
     await idn.ensure(NOW);
     await expect(idn.renew()).rejects.toThrow();
-    expect(JSON.parse(kv.getItem(STORAGE_KEY)!).playerId).toBe("p-stored");
+    expect(JSON.parse(kv.getItem(STORAGE_KEY)!).playerId).toBe(STORED_ID);
     expect(guests).toBe(0);
+  });
+});
+
+// The reason renewal goes by player id (section 3.6): the name can change,
+// in another tab or on another visit, and the stored one is then stale.
+describe("the account's name changed since it was stored", () => {
+  test("the renewal still finds the account: same player, no new guest", async () => {
+    const s = server(200, 2 * 3600_000, "Trinity");
+    const kv = kvWith(stored(NOW + 60_000));
+    const id = await new Identity(new Api(s.fetch), kv).ensure(NOW);
+    expect(s.calls.map((c) => c.url)).toEqual(["/api/v1/auth/login"]);
+    expect(guests).toBe(0);
+    expect(id.playerId).toBe(STORED_ID);
+    expect(id.token).toBe("renewed-1");
+    expect(JSON.parse(kv.getItem(STORAGE_KEY)!).secret).toBe(STORED_SECRET);
+  });
+
+  test("the name the server answers with replaces the stored one", async () => {
+    const s = server(200, 2 * 3600_000, "Trinity");
+    const kv = kvWith(stored(NOW + 60_000));
+    const idn = new Identity(new Api(s.fetch), kv);
+    expect((await idn.ensure(NOW)).username).toBe("Trinity");
+    expect(idn.current()?.username).toBe("Trinity");
+    expect(JSON.parse(kv.getItem(STORAGE_KEY)!).username).toBe("Trinity");
   });
 });
 
