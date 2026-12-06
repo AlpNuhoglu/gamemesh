@@ -3,7 +3,8 @@
 **Sürüm:** v3.1 (kesinleşmiş spesifikasyon; 2026-11-16 uygulama kararları
 bölüm 13'te, 2026-11-22 istemci adımının kararları bölüm 14'te, 2026-12-01
 açılış ayarı bölüm 15'te, 2026-12-02 ad ve kimlik kararları bölüm 16'da,
-2026-12-06 düzeltmenin yeniden oynatılması bölüm 17'de)
+2026-12-06 düzeltmenin yeniden oynatılması bölüm 17'de, aynı gün dönüş payı
+ve doğrusal dönüş bedeli bölüm 18'de)
 **Proje:** GameMesh — Faz 3 demo istemcisi
 
 ---
@@ -89,10 +90,10 @@ kaçak dönüşü:
 | 60 Hz | 5,04 rad | 4,20 rad | 4,2 |
 | 120 Hz | 10,08 rad | 4,20 rad | 4,2 |
 
-Dönüş için ayrı bir kredi havuzu yoktur: gerçek sürelerin toplamı zaten
-sınırlı olduğu için 1 saniyede en fazla `ω_max` radyan dönülür, paket
-hızından bağımsız. Bedeli bölüm 11'de: kümelenmiş paketlerde dönüş
-kırpılabilir.
+Taban geri gelmedi. Dönüşün toleransı, mesafedeki slack gibi, **zamanla
+dolan ve tavanlı bir paydır** (adım 2; 2026-12-06, bölüm 18): gerçek
+sürelerin toplamı sınırlı olduğu için herhangi bir `T` saniyede en fazla
+`ω_max · T + P_max` radyan dönülür, paket hızından bağımsız.
 
 **Mikro hareket.** `‖d_ham‖ < ε_hareket` (10⁻³ birim) ise paket "duruyor"
 sayılır: konum ve `θ` güncellenmez, yön türetilmez. Milimetre altı bir yer
@@ -108,28 +109,57 @@ d_ham = P_ham − P_{n-1}
 θ_ham = atan2(d_ham.y, d_ham.x)
 ```
 
-**Kaçak (RUNNER)** — açı değişimi maksimum dönüş hızıyla kırpılır, dönüş
-sertleştikçe izin verilen hız düşer:
+**Kaçak (RUNNER)** — açı değişimi, bu adımın süresinin verdiği dönüş ile
+önceki adımlardan artan payın toplamıyla kırpılır; dönülen her radyan
+mesafe bütçesinden düşer (adım 3):
 
 ```
 Δθ        = wrapPi(θ_ham − θ_{n-1})
-Δθ_geçerli = clamp(Δθ, −ω_max·Δt, +ω_max·Δt)
+sınır     = ω_max·Δt + pay
+Δθ_geçerli = clamp(Δθ, −sınır, +sınır)
+pay       = clamp(sınır − |Δθ_geçerli|, 0, P_max)          P_max = 0,25 rad
 θ_n       = wrapPi(θ_{n-1} + Δθ_geçerli)
-V_izin    = V_kaçak · (1 − α · |Δθ_geçerli| / π)
 ```
 
+**Dönüş payı (2026-12-06, bölüm 18).** İstemci kare başına döner, sunucu
+dönüşü paket başına ölçer. 60 Hz çizen bir sayfanın 40 ms'lik paketleri iki
+ya da üç kare taşır; üç kare taşıyan paket, 40 ms'nin verdiğinden fazla
+dönüş ister. Ağda kümelenen paketlerde de `Δt` küçülür. Pay bu ikisi
+içindir ve slack'in açı karşılığıdır: kaçağın hakkı olup kullanmadığı dönüş
+birikir (en fazla `P_max`), fazlasını isteyen paket oradan harcar. Paket
+başına eklenmez; yalnızca zamanla dolar (düz giden kaçakta ~60 ms'de).
+`P_max` bir tick'lik dönüşün (`ω_max · 0,04` = 0,168 rad) bir buçuk katıdır.
+
 **Avcı (HUNTER)** — `ω_max = ∞` kabul edilir, açısal kırpma uygulanmaz
-(`θ_n = θ_ham`, `V_izin = V_avcı`). Ancak durum tutarlılığı için `θ_{n-1}`
-yine de güncellenir; rol değişiminde gerekir.
+(`θ_n = θ_ham`) ve dönüşün mesafe bedeli yoktur. Ancak durum tutarlılığı
+için `θ_{n-1}` yine de güncellenir; rol değişiminde gerekir.
 
 **3 — Mesafe (slack bütçesi) ve daralan arena kırpması**
 
 ```
-d_max     = V_izin · Δt + slack
+bütçe     = max(0, V · Δt − k · |Δθ_geçerli|)      k = V_kaçak · α · T_tick / π
+d_max     = bütçe + slack
 d_geçerli = min(‖d_ham‖, d_max)
-slack     = clamp(slack + V_izin · Δt − d_geçerli, 0, S_max)     S_max = 25 birim
+slack     = clamp(slack + bütçe − d_geçerli, 0, S_max)           S_max = 25 birim
 P_n       = P_{n-1} + d_geçerli · (cos θ_n, sin θ_n)
 ```
+
+`V` rolün hızıdır; avcıda `Δθ_geçerli` terimi yoktur.
+
+**Doğrusal dönüş bedeli (2026-12-06, bölüm 18).** Kaçağın döndüğü her
+radyan, kat edebileceği mesafeden `k` birim düşer:
+`k = 260 · 0,45 · 0,04 / π` = 1,49 birim/rad. Bedel dönülen açıyla
+doğrusaldır, dolayısıyla aynı dönüş kaç pakete ya da kareye bölünürse
+bölünsün aynı mesafeye mal olur; en yüksek hızda dönen kaçak her paket
+hızında saniyede `260 − k · ω_max` = 253,74 birim gider.
+
+Eski kural hızı çarpanla düşürüyordu
+(`V_izin = V_kaçak · (1 − α · |Δθ_geçerli| / π)`): bedel adımın süresiyle de
+çarpıldığı için paketin uzunluğuna bağlıydı (40 ms'lik pakette 1,49, 16,7
+ms'lik karede 0,62 birim/rad). Sunucu paket başına, istemci kare başına
+hesapladığından istemci dönerken kendini sunucunun izin verdiğinden hızlı
+sanıyordu. `k`, eski kuralın bir tick'lik pakette verdiği değerdir: tam
+tick aralığıyla gelen paketlerde sunucunun mesafe kararı değişmez.
 
 **Slack bütçesi.** Paketler ağda kümelenince ölçülen `Δt` küçülür ve
 istemcinin meşru hareketi kırpılır. Tolerans paket başına sabit bir ek
@@ -152,6 +182,8 @@ Düzeltmeden sonra aynı ölçüm (dolu slack ile, hareketi kurulmuş istemci;
 
 Kaçak/avcı oranı sürekli harekette nominal orandır (260 / 225, +%15,6).
 
+- Dönüş payı aynı kurallara uyar: spawn'da doludur (`P_max`), kopup
+  dönmekle yeniden dolmaz, duran oyuncuda tavanına kadar dolar.
 - Yarı başlangıcında (spawn) slack doludur (`S_max`).
 - `DISCONNECT_GRACE` dönüşünde slack **yeniden doldurulmaz**; kopma anındaki
   değeriyle devam eder. Slack yalnızca zamanla dolar; kopup dönmek bedava
@@ -282,7 +314,8 @@ olarak ortaya çıkar.
 istemez; hat yine de her adımı denetler. Bunun için:
 
 - **Dönüş yarıçapı kadar önce döner.** `turnRadius = V_kaçak / ω_max +
-  tampon` (260 / 4,2 + 15 ≈ 76,9 birim; tampon arenanın daralması içindir).
+  tampon` (260 / 4,2 + 18 ≈ 79,9 birim; tampon arenanın daralması içindir;
+  2026-12-06'ya kadar 15'ti, bölüm 18).
   Bot `R(t) − turnRadius` çizgisini geçtiğinde ve dışa yönelmişse ya da
   dışa kaçmak istiyorsa duvar boyunca, hafif içe dönük (~27°) bir yöne döner.
   Duvar boyunca hangi yöne: zaten gittiği yöne, böylece duvarda hiç tersine
@@ -467,15 +500,19 @@ yakalayan tek şey ortak **altın vektör dosyasıdır**
 (`internal/ghosttag/testdata/validate_vectors.json`):
 
 ```
-girdi:  prev {x, y, theta, slack}, raw {x, y}, dt_ms, role, r
-çıktı:  pos {x, y}, theta, slack, clamped
+girdi:  prev {x, y, theta, slack, turn_slack}, raw {x, y}, dt_ms, role, r
+çıktı:  pos {x, y}, theta, slack, turn_slack, clamped
 ```
 
 Dosya, vektörlerin hesaplandığı sabitleri `snap.cfg` ile aynı biçimde
 taşır. Go tarafı referanstır: dosya Go uygulamasından üretilir ve depoya
 işlenir; Go testi dosyanın güncel olduğunu, TypeScript testi aynı girdiden
-aynı çıktıyı ürettiğini doğrular. Slack girdide ve çıktıda yer alır, çünkü
-hattın sonucu ona bağlıdır.
+aynı çıktıyı ürettiğini doğrular. Slack ve dönüş payı girdide ve çıktıda
+yer alır, çünkü hattın sonucu onlara bağlıdır. Payın tavanı
+(`turn_slack_max`) dosyanın sabitleri arasındadır ama `snap.cfg`'de yoktur:
+istemci oyunda payı kullanmaz (aşağıda), dolayısıyla onu bilmesi gerekmez
+ve alanı tanımayan eski bir sunucuyla da çalışır. Dönüş bedeli `k` ayrı bir
+sabit değildir; `v_runner`, `alpha` ve `send_ms`'ten türetilir.
 
 Vektörlerin hepsi önceki paketi olan bir oyuncunun adımıdır. Spawn ya da
 dönüş sonrasındaki ilk paket (sunucuda `Δt_initial`, dönüş sınırı yok) bu
@@ -508,9 +545,11 @@ yuvarlamaz: 0,01'e yuvarlanan bir konum, arena sınırındaki oyuncuyu sınırı
 hemen dışına düşürüp kırpılmasına yol açıyordu. Bir `pos` paketi bu yüzden
 bölüm 6'daki ~76 bayt yerine 110–130 bayttır (sınırın %13'ü).
 
-İstemci tahminde slack bütçesini **harcamaz** (her adımı `slack = 0` ile
-hesaplar): bütçe ağ titreşimi içindir ve sunucu tarafında birikir; istemci
-kendi tarafında harcarsa sunucunun vermediği mesafeyi kullanmış olur.
+İstemci tahminde slack bütçesini ve dönüş payını **harcamaz** (her adımı
+ikisi de 0 iken hesaplar): bütçeler ağ titreşimi ve karelerin paketlere
+bölünmesi içindir ve sunucu tarafında birikir; istemci kendi tarafında
+harcarsa sunucunun vermediği mesafeyi ya da dönüşü kullanmış olur. Dürüst
+bir istemci bu yüzden paydan dolayı daha hızlı dönmez.
 
 ### 3.6 Kimlik ve bağlantının sürekliliği
 
@@ -997,7 +1036,8 @@ ayarlanacaktır.
 | `V_kaçak` | 260 birim/sn | Kaçak maksimum hızı |
 | `V_avcı` | 225 birim/sn | Avcı maksimum hızı |
 | `ω_max` | 4,2 rad/sn | Kaçak maksimum açısal hızı (avcıda ∞) |
-| `α` | 0,45 | Dönüş hız cezası katsayısı — **kesinlikle 0 < α < 1** |
+| `α` | 0,45 | Dönüş cezası katsayısı — **kesinlikle 0 < α < 1**. Dönülen her radyanın mesafe bedeli ondan türetilir: `k = V_kaçak · α · T_tick / π` = 1,49 birim/rad (bölüm 1.2) |
+| `P_max` | 0,25 rad | Dönüş payının tavanı: karelerin paketlere bölünmesi ve ağ titreşimi için. Paket başına eklenmez, zamanla dolar (bölüm 1.2) |
 | `R_0` | 500 birim | Başlangıç arena yarıçapı |
 | `R_min` | 280 birim | Daralmış arena yarıçapı |
 | `D_capture` | 36 birim | Yakalama yarıçapı (~2,5 × görsel yarıçap) |
@@ -1017,7 +1057,7 @@ ayarlanacaktır.
 | Yakalama penceresi | 150 ms | Simetrik kontrol geçmiş penceresi |
 | Bot görüş gecikmesi | 2000 ms | Bot kaçağın avcıyı gördüğü gecikme |
 | Işık izi gecikmesi | 2000 ms | İnsan kaçağın avcıyı gördüğü gecikme; istemcide uygulanır (bölüm 3.3), değeri `snap.cfg.trail_ms` ile gelir |
-| Bot duvar tamponu | 15 birim | Bot kaçağın duvara dönmeye başladığı mesafe: `V_kaçak / ω_max` + bu tampon (bölüm 1.5) |
+| Bot duvar tamponu | 18 birim (2026-12-06'ya kadar 15) | Bot kaçağın duvara dönmeye başladığı mesafe: `V_kaçak / ω_max` + bu tampon (bölüm 1.5) |
 | Kaçağın başlangıç noktası | `(0, 0)` | Arenanın merkezi; her yöne 500 birim yer (bölüm 15) |
 | Avcının başlangıç noktası | `(−450, 0)` | Kaçaktan 450 birim; her oyuncu diğerine dönük başlar |
 | Bot avcı tepki gecikmesi | 350 ms | Bot avcının kaçağı gördüğü gecikme; botun engeli (bölüm 1.5, 15) |
@@ -1342,8 +1382,9 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   yavaş bir istemci bunları kaçırabilir. `snap` yeniden bağlanmada tekrar
   gönderilir.
 - **Kümelenmiş paketlerde dönüş kırpılır ve fark, istemci düzeltene kadar
-  büyür.** Mesafenin slack bütçesi var, dönüşün yok (bilinçli seçim,
-  bölüm 1.2). Paketleri ağda kümelenen ve o sırada en yüksek hızda dönen bir
+  büyür.** 2026-12-06'dan beri dönüşün de bir payı vardır (`P_max`, bölüm
+  1.2) ve aşağıdaki ölçüm o paydan öncesine aittir; pay bir buçuk tick'lik
+  dönüşü karşılar, daha uzun bir kümede durum yine budur. Paysız hâli: Paketleri ağda kümelenen ve o sırada en yüksek hızda dönen bir
   kaçağın kümedeki paketleri yaklaşık sıfır `Δt` görür ve dönüşü kırpılır.
   Kaybedilen açı, istemci en yüksek hızda dönmeye devam ettikçe geri
   kazanılmaz: sonraki zamanında gelen paketler de kırpılır. Ölçülen (25 Hz,
@@ -1353,7 +1394,9 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   2–3 birim büyür. İstemci `clamp` mesajını uygulayınca kapanır; `clamp` en
   fazla 400 ms'de bir gönderildiği için bu, en kötü durumda ~10 paketlik bir
   sapmadır.
-- **Keskin dönen kaçak, ağ olmasa da sık düzeltilir.** Yukarıdaki durum
+- **Keskin dönen kaçak, ağ olmasa da sık düzeltilir** (2026-12-06'ya kadar;
+  dönüş payı ve doğrusal dönüş bedeli bunun içindir, bölüm 18; sonrası kod
+  değişikliğiyle ölçülür). Yukarıdaki durum
   için paketlerin kümelenmesi gerekmez (ölçüm 2026-12-05, bölüm 17). İstemci
   tam sunucunun sınırında döner (`ω_max`), kare başına; sunucu ise dönüşü
   paket başına, varış aralığıyla ölçer. 60 Hz çizen bir sayfanın 40 ms'lik
@@ -1388,12 +1431,14 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   ölçülen, ağsız 61,5 ms; her oyuncuda 44 ms gidiş-dönüşle 106,6 ms.
   Yakalama kararı ekrandaki görüntüyle değil sunucunun konumlarıyla verilir
   (bölüm 1.3); aradaki farkın oyunda nasıl hissedildiği ölçülmedi.
-- **Dönüş hız cezası paket başına uygulanır.** `V_izin` tek adımın
-  dönüşünden hesaplanır, dolayısıyla en yüksek hızda dönen bir kaçağın
-  1 saniyede kat edebildiği mesafe paket hızına hafifçe bağlıdır. Ölçülen:
-  10 Hz'de 244,36; 25 Hz'de 253,74; 60 Hz'de 257,39; 120 Hz'de 258,70 birim
-  (`260 · (1 − α · ω_max / (π · hız))`). Sık gönderen istemci dönerken en
-  fazla %6 daha hızlıdır; düz koşuda fark yoktur.
+- **Dönüş hız cezası paket başına uygulanıyordu** (2026-12-06'ya kadar).
+  `V_izin` tek adımın dönüşünden hesaplanıyordu, dolayısıyla en yüksek
+  hızda dönen bir kaçağın 1 saniyede kat edebildiği mesafe paket hızına
+  bağlıydı. Ölçülen: 10 Hz'de 244,36; 25 Hz'de 253,74; 60 Hz'de 257,39;
+  120 Hz'de 258,70 birim (`260 · (1 − α · ω_max / (π · hız))`); sık gönderen
+  istemci dönerken en fazla %6 daha hızlıydı. Doğrusal dönüş bedeliyle
+  (bölüm 1.2) kural gereği her hızda 253,74'tür; ölçümü kod değişikliğiyle
+  yazılır.
 - **Spawn sonrası ilk saniye küçük bir pay taşır.** İlk paket gerçek bekleme
   süresi yerine sabit `Δt_initial` (0,04 sn) ile ölçüldüğü için, taze
   spawn'dan sonraki ilk saniyede kat edilebilen mesafe `V + S_max`'i en fazla
@@ -1814,3 +1859,92 @@ birlikte gerektirir ve alan iki yönde de uyumludur.
 istemcinin dönüş hızı); girdi tabanlı reconciliation ve sunucuda geçmiş
 geri sarma; paket kaybındaki duraksamalar için başka bir taşıma ya da daha
 uzun bir enterpolasyon tamponu. Her birinin sonucu bölüm 11'de yazılıdır.
+
+---
+
+## 18. Dönüş Payı ve Doğrusal Dönüş Bedeli (2026-12-06)
+
+**Sorun.** Yeniden oynatma (bölüm 17) düzeltmenin ağdan gelen kısmını
+kaldırdı; düzeltmelerin kendisi kaldı. Keskin dönen kaçak hâlâ saniyede iki
+kez düzeltiliyor ve 90 ms gidiş-dönüşte bunların bir kısmı büyük (tarayıcıda
+p95 8 – 12 birim, en büyüğü 30 – 44). Büyük olanlarda sunucu, adını verdiği
+pakette istemcinin gerçekten gerisindeydi.
+
+**Neden iki ayrı şey.** Simülasyonda (istemcinin kendi tahmin koduyla,
+yedi dönüş aralığı, her biri 120 sn; `docs/latency.md`) kırpmalar nedenine
+göre ayrıldı:
+
+- **Açı.** Sunucu dönüşü paket başına ölçer, istemci kare başına döner; üç
+  kare taşıyan paket sınırı aşar ve bir kez kırpılınca dönüşün kalanı da
+  kırpılır. Büyük düzeltmeler buradan gelir.
+- **Mesafe.** Sunucu dönüş cezasını paketin tamamına, istemci kare kare
+  uyguluyordu; ceza adımın süresiyle çarpıldığı için sunucunun verdiği
+  mesafe istemcinin kullandığından paket başına ~0,15 birim azdı. Fark
+  slack'ten karşılanıyor, slack tam hızda koşan oyuncuda hiç dolmadığı için
+  bitiyor ve ondan sonra dönen her paket kırpılıyordu. Küçük ama sürekli
+  düzeltmeler buradan gelir.
+
+Düzeltme sayısı (dakikada) ve düzeltme başına çekilmenin p95'i (birim),
+yedi dönüş aralığının en küçüğü ve en büyüğü:
+
+| Gidiş-dönüş | | Bugün (yeniden oynatma) | + dönüş payı | + pay + doğrusal bedel |
+|---|---|---|---|---|
+| Yok | sayı | 140 – 149 | 115 – 140 | 0 |
+| | p95 | 1,3 – 2,0 | 0,9 – 1,2 | — |
+| 44 ms | sayı | 143 – 150 | 115 – 140 | 0 |
+| | p95 | 1,9 – 12,9 | 0,8 – 1,2 | — |
+| 90 ms | sayı | 149 – 150 | 115 – 140 | 0 |
+| | p95 | 2,5 – 22,3 | 1,5 – 1,6 | — |
+| 150 ms | sayı | 148 – 150 | 115 – 140 | 0 |
+| | p95 | 11,3 – 41,5 | 2,5 – 2,6 | — |
+
+Pay tek başına büyük düzeltmeleri kaldırır, sayıyı değil; doğrusal bedel
+tek başına ikisini de kaldırmaz (44 ms'de sayı 121 – 150, p95 2,4 – 14,6).
+İkisi birlikte, modelde, hiç kırpma bırakmaz. Bu bir modeldir: kare
+süresinde ve zamanlayıcılarda gürültü yoktur, ve yeniden oynatmada 90 ms
+için üç kat iyimser çıkmıştı. Beklenen "sıfır" değil, "sıfıra yakın"dır.
+
+**Kararlar**
+
+| Konu | Karar | Bölüm |
+|---|---|---|
+| Dönüş toleransı | Zamanla dolan, tavanlı pay; `Δt` tabanı geri gelmez | 1.2 |
+| Payın tavanı | 0,25 rad. 0,168 (bir tick'lik dönüş) simülasyonda 0 – 40 ms titreşimde dakikada 3 – 8 düzeltme bırakıyor, 0,25 bırakmıyor | 1.2, 8 |
+| Dönüş bedeli | Dönülen radyan başına sabit mesafe, `k = V_kaçak · α · T_tick / π`; hız çarpanı kalkar | 1.2, 8 |
+| `α` | Aynı kalır (0,45); `k` ondan türetilir, ayrı bir ayar değildir | 8 |
+| İstemci | Payı harcamaz; bedeli aynı formülle, kare başına öder | 3.5 |
+| `snap.cfg` | Değişmez. Payın tavanı yalnızca vektör dosyasının sabitlerindedir | 3.5, 6 |
+| Altın vektörler | Yeniden üretilir; biçime `turn_slack` eklenir | 3.5 |
+| Bot | Adımını yeni bedelle planlar; duvar tamponu 15 → 18 birim | 1.5, 8 |
+| Yayın | Bayrak yok; eski istemci yeni sunucuyla, yeni istemci eski sunucuyla bugünkünden kötü olmamalı | — |
+
+**Dürüst oyuncu için ne değişir.** Dönen kaçak saniyede 253,74 birim gider.
+Bugün de sunucunun 25 Hz'de izin verdiği budur; 60 Hz'lik istemci kendini
+257,39 sanıyor ve geri çekiliyordu. Pay dürüst istemciyi hızlandırmaz.
+
+**Değiştirilmiş istemci için ne değişir.** Herhangi bir `T` saniyede dönüş
+en fazla `ω_max · T + 0,25` radyandır (eskiden `ω_max · T`): düz gittiği
+~60 ms'nin ardından bir kez 0,25 rad (14°) fazla. Sık paket göndermenin
+dönüşteki hız kazancı (120 Hz'de %2) kalkar.
+
+**Bot.** Kuralın deneme uygulamasında bot taramasının (her tick deseni,
+insan davranışı ve 0 – 159 ms başlangıç kayması: 1440 maç) 4 hücresinde bot
+kaçak, 25/55 ms'lik tick'lerle daralan duvarda takılıp düzeltildi: yeni
+bedelle dönüşteki hızı %0,3 kadar değişir ve duvar tamponunun payı
+yetmiyordu. Tampon 16'da tarama temizdir; 18 seçildi (sınırın iki birim
+üstü). Açılış ayarının bantları (bölüm 15) her iki değerde de tutar.
+
+**Ölçüt.** `web/bench/corrections.spec.ts` ile, değişiklikten önce ve sonra,
+gerçek tarayıcıda: dönen kaçağın düzeltme sayısı dakikada ~125'ten 10'un
+altına, çekilmenin p95'i 3 birimin altına iner; avcı ve ağsız koşu
+bozulmaz. Bot taraması ve açılış bantları yeşil kalır. Ne çıkarsa
+`docs/latency.md`'ye yazılır.
+
+**Sıra.** Bu doküman; sonra tek değişiklikte kural (Go ve TypeScript, vektör
+dosyasıyla birlikte), bot ve ölçüm. Kural iki dilde birlikte değişmek
+zorundadır: onları bağlayan vektör testidir.
+
+**Bilerek yapılmayanlar.** Paket kaybındaki duraksamalar: 10 saniyede bir
+200 ms'lik duraksama taklidinde düzeltme sayısı dakikada 143 – 150'den 22'ye
+iner ama kalanlar büyüktür (p95 23 – 27 birim). `α`'nın ya da `ω_max`'ın
+yeniden ayarlanması. Slack'in tam hızda da dolması.
