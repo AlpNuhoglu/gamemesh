@@ -751,11 +751,27 @@ corrections move the character.
 | Replay and turn allowance together | | 1.6 | 2.2 | 2.8 | 1.7 | 1.6 |
 
 Empty cells were not run. With the replay the pull per correction is
-1.7 / 3.5 units at 44 ms and 1.7 / 2.5 at 90 ms (p50 / p95), and no packet
-goes backwards; at 150 ms the p95 is 29.1. The replay is the only single
-candidate that holds from 44 to 90 ms, and it leaves the rule of the game
-alone; it does not reduce the number of corrections. None of the candidates
-has been tried in a browser yet.
+1.7 / 3.5 units at 44 ms and 1.7 / 2.5 at 90 ms (p50 / p95) for this key
+pattern, and no packet goes backwards; at 150 ms the p95 is 29.1. The replay
+is the only single candidate that improves both 44 and 90 ms by much, and it
+leaves the rule of the game alone; it does not reduce the number of
+corrections. None of the candidates has been tried in a browser yet.
+
+**One key pattern is one phase.** A turn every 600 ms always meets the 40 ms
+send timer and the 400 ms limit on `clamp` messages in the same way. With
+the turn every 450, 587, 600, 613, 631, 709 or 900 ms instead (120 simulated
+seconds each), the pull p95 is:
+
+| Round trip | As it is | Replay | Replay and turn allowance |
+|---|---|---|---|
+| 44 ms | 12.9 to 21.5 | 1.9 to 12.9 | 0.8 to 1.2 |
+| 90 ms | 37.2 to 61.7 | 2.5 to 22.3 | 1.5 to 1.6 |
+
+The 600 ms pattern is the replay's best case at 90 ms. What the replay
+cannot take away is the distance by which the server really is behind the
+client when the `clamp` is sent: while a turn is being clipped that distance
+grows from packet to packet, and the client hears of it at most every
+400 ms. The median stays between 1.0 and 2.4 units in every case.
 
 ### In production, the same day
 
