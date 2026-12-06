@@ -641,11 +641,13 @@ ekranında "Play again" bekler.
   için 1,5 saniye beklendikten sonra. Cevapsız kalan `DELETE` yeniden
   denenir. Reddedilen bir addan sonra alan açık kalır ve arama, oyuncu
   kaydedene ya da vazgeçene kadar bekler.
-- **Maç sonu ekranında önce odadan çıkılır.** Soket her yeni bağlantıda
-  odasına yeniden katılır; bitmiş odaya katılım `JoinRejected` alır ve
-  istemci bunu "oda gitti, yeniden ara" diye okur. Ad değişikliğinin (ve maç
-  dışındaki erken yenilemenin) açtığı yeni bağlantıdan önce bitmiş oda bu
-  yüzden bırakılır; oyuncu "Play again"e basmadan maça girmez.
+- **Maç bitince odadan çıkılır.** Soket her yeni bağlantıda odasına yeniden
+  katılır; bitmiş odaya katılım `JoinRejected` alır ve istemci bunu "oda
+  gitti, yeniden ara" diye okur. İstemci bu yüzden `match_end` gelir gelmez
+  odayı bırakır: maç sonu ekranında bağlantı hangi nedenle yenilenirse
+  yenilensin (kopma, sunucunun yeniden başlaması, ad değişikliği, erken
+  yenileme), oyuncu "Play again"e basmadan aramaya ya da maça girmez. Odadan
+  çıkıldığı için maç sonu ekranında ping de gönderilmez.
 - **Reddedilen ad yerinde söylenir.** Kurala uymayan, alınmış ya da izin
   verilmeyen ad ve saatlik sınırın dolması, alanın altında tek cümleyle
   yazılır; oyuncu eski adıyla oynamaya devam eder. Kurallar bölüm 9,
