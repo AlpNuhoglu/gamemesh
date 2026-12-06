@@ -105,16 +105,26 @@ export interface Input {
   throttle: number;
 }
 
+/** Step is one step the predictor took, kept so that it can be taken again. */
+export interface Step {
+  input: Input;
+  dtMs: number;
+  role: Role;
+  /** The arena radius the step was taken in. */
+  r: number;
+}
+
 // How long a clamp correction is blended in, in milliseconds. A presentation
 // choice (how the correction looks), not a rule of the game: the state the
 // client predicts from is corrected at once, only the drawing glides.
 const CLAMP_BLEND_MS = 150;
 
 /**
- * Predictor moves the own character. It never reconciles: the only thing
- * that corrects it is a clamp from the server, and then smoothly. It predicts
- * every step with a slack of 0 (section 3.5): the slack budget is the
- * server's, for network jitter.
+ * Predictor moves the own character. The only thing that corrects it is a
+ * clamp from the server: the state goes to the server's position, the steps
+ * taken since that position are taken again from there (section 3.1), and
+ * the drawing glides. It predicts every step with a slack of 0 (section
+ * 3.5): the slack budget is the server's, for network jitter.
  */
 export class Predictor {
   x = 0;
@@ -155,18 +165,24 @@ export class Predictor {
   }
 
   /**
-   * correct applies a clamp at now: the state jumps to the server's position
-   * (so the next packets are measured from where the server has us), the
-   * drawing blends from where it was.
+   * correct applies a clamp at now. The state goes to the server's position
+   * and then through since, the steps the client took after the packet that
+   * position belongs to: the server's position is a round trip old, and
+   * without them the character would lose what it ran in that time. With no
+   * steps the state is the server's position. The drawing blends from where
+   * it was to where the state ends up.
    */
-  correct(x: number, y: number, theta: number, now: number): void {
+  correct(x: number, y: number, theta: number, now: number, cfg?: Cfg, since: readonly Step[] = []): void {
     const drawn = this.drawn(now);
-    this.lastCorrection = Math.hypot(x - this.x, y - this.y);
+    const fromX = this.x;
+    const fromY = this.y;
     this.x = x;
     this.y = y;
     this.theta = theta;
-    this.offX = drawn.x - x;
-    this.offY = drawn.y - y;
+    if (cfg !== undefined) for (const s of since) this.step(cfg, s.input, s.dtMs, s.role, s.r);
+    this.lastCorrection = Math.hypot(this.x - fromX, this.y - fromY);
+    this.offX = drawn.x - this.x;
+    this.offY = drawn.y - this.y;
     this.blendFrom = now;
     this.clamps++;
   }

@@ -4,7 +4,7 @@
 // the socket handler pass it in.
 
 import { InterpBuffer, type InterpMode } from "./interp";
-import { Predictor, type Input, type Vec } from "./predict";
+import { Predictor, type Input, type Step, type Vec } from "./predict";
 import { RoomView } from "./state";
 import { Trail, type TailPoint } from "./trail";
 import { isActive, type Cfg, type GameMsg, type PosOut, type Role, type RoomState } from "../net/protocol";
@@ -33,6 +33,19 @@ export interface View {
   hunterAt: Vec | null;
 }
 
+// How long the own character's steps are kept for replaying after a clamp,
+// in milliseconds (section 3.1). It has to cover a round trip; it is not a
+// rule of the game, so it is not in snap.cfg.
+const HISTORY_MS = 1000;
+
+/** A step of the own character, and the packet that reports it. */
+interface Taken extends Step {
+  /** When the step was taken. */
+  at: number;
+  /** The seq of the first packet sent after the step. */
+  seq: number;
+}
+
 export class Game {
   readonly room: RoomView;
   readonly pred = new Predictor();
@@ -41,6 +54,8 @@ export class Game {
   /** min(local receive time − sts): maps sts onto the local clock. */
   private stsOffset: number | null = null;
   private seq = 0;
+  /** The steps of the last HISTORY_MS, oldest first. */
+  private taken: Taken[] = [];
   private lastSent: { x: number; y: number; t: number } | null = null;
   posIn = 0;
   posOut = 0;
@@ -67,14 +82,16 @@ export class Game {
           const resumed = from === "DISCONNECT_GRACE" && isActive(m.state);
           if (!isActive(m.state) && m.state !== "DISCONNECT_GRACE") {
             // Outside a half the character stands where the room put it.
-            this.pred.reset(mine.x, mine.y, mine.theta);
+            this.place(mine);
           } else if (!isActive(from) && !resumed && from !== "DISCONNECT_GRACE") {
             // A half starts: on the spawn point.
-            this.pred.reset(mine.x, mine.y, mine.theta);
+            this.place(mine);
           } else if (resumed) {
             // Back from DISCONNECT_GRACE: the server anchors the player
-            // where it last validated them; glide there if apart.
+            // where it last validated them; glide there if apart. The steps
+            // from before the break are not replayed onto a later clamp.
             if (mine.x !== this.pred.x || mine.y !== this.pred.y) this.pred.correct(mine.x, mine.y, mine.theta, now);
+            this.taken = [];
           }
         }
         if (from !== m.state && (m.state === "COUNTDOWN_1" || m.state === "ROLE_SWAP")) {
@@ -104,9 +121,15 @@ export class Game {
         this.trail.push(now, m.x, m.y);
         return null;
       }
-      case "clamp":
-        this.pred.correct(m.x, m.y, m.theta, now);
+      case "clamp": {
+        // The position is the server's after packet m.seq: the steps that
+        // packet did not report yet are taken again on top of it. A clamp
+        // that names no packet is the position alone.
+        const k = m.seq;
+        const since = k === undefined ? [] : this.taken.filter((s) => s.seq > k);
+        this.pred.correct(m.x, m.y, m.theta, now, this.room.cfg ?? undefined, since);
         return { kind: "clamp" };
+      }
       case "half_end":
         this.room.applyHalfEnd(m);
         return { kind: "half_end" };
@@ -116,6 +139,15 @@ export class Game {
       case "pong":
         return null;
     }
+  }
+
+  /**
+   * place puts the character where a snap has it. The steps that led to
+   * the old place are over: none of them is replayed after this.
+   */
+  private place(at: { x: number; y: number; theta: number }): void {
+    this.pred.reset(at.x, at.y, at.theta);
+    this.taken = [];
   }
 
   /** canMove: a half is on and the own role is known. */
@@ -134,7 +166,11 @@ export class Game {
     const cfg = this.room.cfg;
     const role = this.room.myRole();
     if (cfg === null || role === "" || !isActive(this.room.state)) return false;
-    return this.pred.step(cfg, input, dtMs, role, this.room.radius(now + leadMs));
+    const r = this.room.radius(now + leadMs);
+    // The next packet is the first to report this step.
+    this.taken.push({ at: now, seq: this.seq + 1, input: { ...input }, dtMs, role, r });
+    while (this.taken.length > 0 && this.taken[0]!.at < now - HISTORY_MS) this.taken.shift();
+    return this.pred.step(cfg, input, dtMs, role, r);
   }
 
   /** packet is the position report to send at now, or null outside a half. */
