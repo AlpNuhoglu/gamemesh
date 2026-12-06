@@ -1367,10 +1367,13 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   ağ gecikmesinden bağımsız kılar. Tetikleyiciyi kaldırmak, doğrulama
   kuralını ya da istemcinin dönüş hızını değiştirmek demektir; yapılmadı
   (bölüm 17).
-- **Yeniden oynatma uzak oyuncuda yetmez.** Simülasyonda 150 ms
-  gidiş-dönüşte düzeltme başına çekilme hâlâ büyüktür (p95 29 birim;
-  yakalama mesafesi 36); 90 ms'de 2,5 birimdir. Arada nerede bozulduğu ve
-  nedeni izlenmedi; tarayıcıda 90 ms'nin üstü ölçülmedi.
+- **Yeniden oynatma, sunucunun gerçekten geride kaldığı mesafeyi geri
+  vermez.** Dönüş kırpılırken sunucu paket paket geride kalır ve istemci
+  bunu en fazla 400 ms'de bir öğrenir; o ana kadar biriken fark, yeniden
+  oynatmadan sonra da düzeltmenin büyüklüğüdür. Simülasyonda dönüş aralığına
+  göre p95 44 ms'de 1,9 – 12,9, 90 ms'de 2,5 – 22,3 birimdir (bölüm 17);
+  150 ms'de, ölçümün deseniyle, 29 birimdir (yakalama mesafesi 36).
+  Tarayıcıda 90 ms'nin üstü ölçülmedi.
 - **Kaybolan bir paket akışı durdurur.** Oyun trafiği tek TCP akışıdır
   (WebSocket); kaybolan bir parça yeniden gönderilene kadar arkasındaki
   paketler bekler. Ölçülen (2026-12-05, bir ev bağlantısından prod'a 20
@@ -1739,10 +1742,24 @@ tarayıcıdaki ölçüme yakın verir: 44 ms'de dakikada 149 `clamp`, çekilme
 | Yalnızca 2 birimden büyük kırpma bildirilir | 5,8 | 87,1 | 7,6 | Sunucu ile istemci daha uzun süre ayrı kalır; uzak oyuncuda yetmez |
 | Girdi tabanlı otoriter simülasyon | ölçülmedi | ölçülmedi | ölçülmedi | Protokol, doğrulama hattı ve bot yeniden yazılır |
 
-Seçilen yol, 44 ms'den 90 ms'ye bozulmayan tek yoldur ve oyunun kuralına
-dokunmaz. Yeniden oynatma ile dönüş payı birlikte 1,6 / 2,2 / 1,7
-verir; pay, tetikleyiciyi de azaltan sonraki adım olabilir. Bu adımda
-yapılmadı: kuralı değiştirir ve tek başına ölçülmesi gerekir.
+Seçilen yol, tek başına hem 44 hem 90 ms'yi belirgin iyileştiren tek yoldur
+ve oyunun kuralına dokunmaz. Yeniden oynatma ile dönüş payı birlikte
+1,6 / 2,2 / 1,7 verir; pay, tetikleyiciyi de azaltan sonraki adım olabilir.
+Bu adımda yapılmadı: kuralı değiştirir ve tek başına ölçülmesi gerekir.
+
+Tablo tek bir tuş desenidir (600 ms'de bir dönüş) ve o desen, 40 ms'lik
+gönderim ile 400 ms'lik bildirim kısıtına hep aynı biçimde denk gelir.
+Dönüş aralığı 450 ile 900 ms arasında yedi değerle denendiğinde düzeltme
+başına çekilmenin p95'i:
+
+| Gidiş-dönüş | Bugünkü durum | Yeniden oynatma | Yeniden oynatma + dönüş payı |
+|---|---|---|---|
+| 44 ms | 12,9 – 21,5 | 1,9 – 12,9 | 0,8 – 1,2 |
+| 90 ms | 37,2 – 61,7 | 2,5 – 22,3 | 1,5 – 1,6 |
+
+600 ms, yeniden oynatmanın 90 ms'deki en iyi durumudur. Ortanca her durumda
+1,0 – 2,4 birimdir; büyük kalan düzeltmeler, sunucunun `clamp` gönderdiği
+anda istemcinin gerçekten gerisinde olduğu mesafedir (bölüm 11).
 
 **Kararlar**
 
@@ -1758,10 +1775,12 @@ yapılmadı: kuralı değiştirir ve tek başına ölçülmesi gerekir.
 | Bildirim kısıtı | 400 ms aynı kalır | 1.2 |
 | Yayın | Bayrak yok; eski istemci yeni sunucuyla, yeni istemci eski sunucuyla çalışır | 6 |
 
-**Beklenen ve ölçüt.** Simülasyonda çekilme 44 ms'de 1,7 / 3,5, 90 ms'de
-1,7 / 2,5 birime iner (ortanca / p95) ve geriye giden paket kalmaz. Ölçüt,
-aynı düzenekte gerçek tarayıcıyla 44 ve 90 ms'de çekilmenin ağsız düzeye
-(p95 3,4 birim) yakın olması, ağsız koşunun ve avcının değişmemesidir.
+**Beklenen ve ölçüt.** Simülasyonda çekilme, ölçümün tuş deseniyle, 44 ms'de
+1,7 / 3,5, 90 ms'de 1,7 / 2,5 birime iner (ortanca / p95) ve geriye giden
+paket kalmaz; başka dönüş aralıklarında p95 yukarıdaki tablodaki kadar
+büyür. Ölçüt, aynı düzenekte gerçek tarayıcıyla 44 ve 90 ms'de çekilmenin
+ağsız düzeye (p95 3,4 birim) yakın olması, ağsız koşunun ve avcının
+değişmemesidir.
 Sonuç, ne çıkarsa, kod değişikliğiyle birlikte `docs/latency.md`'ye yazılır.
 `clamp` mesajlarının sayısı düşmez. Prod'daki sayaç mesajları değil kırpılan
 paketleri sayar ve simülasyonda az düşer (44 ms'de paketlerin %89'undan
