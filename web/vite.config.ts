@@ -31,7 +31,9 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["test/**/*.test.ts"],
+    // bench/ holds measurements, which Playwright runs by hand; the one
+    // unit test there is of the measurement's own proxy.
+    include: ["test/**/*.test.ts", "bench/**/*.test.ts"],
     environment: "node",
   },
 });

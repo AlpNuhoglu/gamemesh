@@ -901,6 +901,44 @@ any of the eight matches. After the change every `clamp` carried `seq`.
 One match per row; loss was not played again; nothing here was measured
 over a real distance or with real players.
 
+### Repeating it
+
+The measurement is in the repository as `web/bench/corrections.spec.ts`.
+Against a local stack whose gateway serves the built client:
+
+```sh
+cd web && E2E_BASE_URL=http://127.0.0.1:8080 npm run corrections
+```
+
+It plays one match per network setting (none, 44 ms, 44 ms with ± 5 ms on
+each direction, 90 ms; `CORRECTIONS_NETS` chooses others), takes about seven
+minutes, prints one line per setting and writes
+`web/bench-out/corrections.json`. It stops if a page is not drawing at
+60 Hz.
+
+The network is not the one the tables above were made with. Those used
+`tc netem` on the interface of a proxy container; the bench in the
+repository delays the bytes itself, in a small TCP proxy inside the test
+process (`web/bench/delayproxy.ts`), so it needs neither Docker networking
+nor root. It delays and jitters; it does not lose, so the loss rows cannot
+be repeated with it. The page's own ping measured 48 ms through the 44 ms
+setting and 97 ms through the 90 ms one, with 4 ms when nothing is held.
+
+The same build through both, the runner's corrections (moved p50 / p95 /
+max, backward packets):
+
+| Network, each player | `tc netem` (the table above) | The bench's proxy |
+|---|---|---|
+| none | 0.44 / 2.67 / 3.13, 0 | 0.42 / 2.60 / 15.24, 0 |
+| 44 ms | 1.07 / 3.77 / 18.13, 0 | 1.21 / 4.01 / 7.95, 0 |
+| 44 ms, ± 5 ms each way | 1.56 / 4.91 / 19.73, 1 | 1.38 / 4.09 / 5.30, 0 |
+| 90 ms | 1.83 / 8.13 / 41.04, 1 | 2.09 / 12.09 / 29.99, 6 |
+
+The medians agree. The p95 and the maximum are a handful of corrections in
+a match of about 120 and move from match to match: a second match at 90 ms
+through the bench's proxy gave 1.86 / 7.90 / 43.88 with 2 backward packets.
+A difference of a few units in the p95 between two runs is not a result.
+
 ### Limits of the measurement
 
 - The key pattern is hard on the turn limit by construction. It was not
@@ -910,7 +948,7 @@ over a real distance or with real players.
   the packets around the correction, not read from the client's state.
 - The emulated network delays and drops packets evenly; a real path does
   neither. The Italian player's path is unknown.
-- The rig's scripts are not in the repository.
+- The `tc netem` scripts behind the loss rows are not in the repository.
 
 ## Not done
 

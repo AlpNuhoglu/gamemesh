@@ -10,7 +10,8 @@
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
     "e2e": "playwright test",
-    "latency": "playwright test -c playwright.latency.config.ts"
+    "latency": "playwright test -c playwright.latency.config.ts",
+    "corrections": "playwright test -c playwright.corrections.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
