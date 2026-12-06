@@ -1788,6 +1788,24 @@ paketleri sayar ve simülasyonda az düşer (44 ms'de paketlerin %89'undan
 İyileşme, `?debug=1` katmanındaki `clamps` satırının "last moved" değerinde
 görülür.
 
+**Sonuç (2026-12-06).** Aynı düzenekte, değişiklikten önce ve sonra, gerçek
+tarayıcıyla (`docs/latency.md`, "After the replay"); düzeltmenin karakteri
+oynattığı mesafe, ortanca / p95:
+
+| Ağ (oyuncu başına) | Önce | Sonra | Geriye giden paket, önce → sonra |
+|---|---|---|---|
+| Yok | 0,33 / 2,85 | 0,44 / 2,67 | 0 → 0 |
+| 44 ms | 12,86 / 21,78 | 1,07 / 3,77 | 89 → 0 |
+| 44 ms + 5 ms titreşim | 12,91 / 26,67 | 1,56 / 4,91 | 76 → 1 |
+| 90 ms | 44,13 / 65,11 | 1,83 / 8,13 | 107 → 1 |
+
+Ölçüt 44 ms'de tuttu, 90 ms'de tutmadı (p95 8,13). Kalan büyük düzeltmeler
+gidiş-dönüşten gelmez: her birinde sunucu, adını verdiği pakette istemcinin
+bildirdiği konumun 5 – 28 birim gerisindeydi. Bu, tetikleyicinin kendisidir
+ve bu adımın dışındadır (aşağıda, "Bilerek yapılmayanlar"). Yakalama
+mesafesinden büyük düzeltme, 90 ms'de bütün maçta 137'de 91'den 210'da 1'e
+indi.
+
 **Sıra.** İki ayrı değişiklik: bu doküman ile ölçümün yazımı; sonra tek
 değişiklikte sunucu ve istemci. İkisi birlikte girer, çünkü ölçüt ikisini
 birlikte gerektirir ve alan iki yönde de uyumludur.

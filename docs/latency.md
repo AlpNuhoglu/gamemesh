@@ -604,8 +604,9 @@ in Italy felt laggy: the own character was pulled back now and then, and
 stuttered.
 
 Nothing in the game was changed for this measurement. The change that
-follows from it is decided in the Ghost Tag design document, section 17; its
-numbers will be added here when it is made.
+follows from it is decided in the Ghost Tag design document, section 17, and
+was made on 2026-12-06; its numbers are in
+["After the replay"](#after-the-replay-measured-2026-12-06) below.
 
 ### The path, from one of the two players
 
@@ -755,7 +756,8 @@ Empty cells were not run. With the replay the pull per correction is
 pattern, and no packet goes backwards; at 150 ms the p95 is 29.1. The replay
 is the only single candidate that improves both 44 and 90 ms by much, and it
 leaves the rule of the game alone; it does not reduce the number of
-corrections. None of the candidates has been tried in a browser yet.
+corrections. The replay has since been measured in a browser (below); the
+other candidates have not.
 
 **One key pattern is one phase.** A turn every 600 ms always meets the 40 ms
 send timer and the 400 ms limit on `clamp` messages in the same way. With
@@ -795,6 +797,61 @@ of one player moving, for the whole window. 224 of the 277 clipped packets
 fall in the first minute, when one connection was open. Whether the forfeits were meant is not in the counters.
 The server dropped nothing and held a packet for a fifth of a millisecond:
 what the players felt was not the server's time.
+
+### After the replay, measured 2026-12-06
+
+The change: a `clamp` names the packet its position belongs to, and the
+client takes the steps it ran after that packet again on top of the server's
+position (design document, sections 3.1 and 17).
+
+The same rig, key pattern and window as above, one match per row. Two
+things differ from the tables above. Both builds carry a new series in the
+developer probe, one entry per `clamp` with the distance it moved the
+client's own state, so "moved" is read from the client and not reconstructed
+from packets. And "before" was played again, on the build before the change
+plus only that probe series, so that the two sides are read the same way.
+(The reconstruction above gave 10.8 / 22.0 units at 44 ms; the client's own
+record of the same build gives 12.9 / 21.8.)
+
+The runner's own character, in arena units:
+
+| Network, each player | | Corrections a minute | Moved p50 | p95 | max | Backward packets |
+|---|---|---|---|---|---|---|
+| none | before | 121 | 0.33 | 2.85 | 5.16 | 0 |
+| | after | 124 | 0.44 | 2.67 | 3.13 | 0 |
+| 44 ms | before | 132 | 12.86 | 21.78 | 35.34 | 89 |
+| | after | 134 | 1.07 | 3.77 | 18.13 | 0 |
+| 44 ms, ± 5 ms jitter | before | 137 | 12.91 | 26.67 | 56.04 | 76 |
+| | after | 131 | 1.56 | 4.91 | 19.73 | 1 |
+| 90 ms | before | 142 | 44.13 | 65.11 | 73.25 | 107 |
+| | after | 138 | 1.83 | 8.13 | 41.04 | 1 |
+
+Each row is 54 seconds of runner time, except "90 ms, before" with 38: the
+runner was caught 12 seconds into one half. The hunter was not corrected in
+any of the eight matches. After the change every `clamp` carried `seq`.
+
+- **The round trip is gone from the typical correction.** The median is
+  between 1 and 2 units at every delay, where it was 13 at 44 ms and 44 at
+  90 ms, and the character is no longer sent backwards.
+- **The check set beforehand was met at 44 ms and not at 90 ms.** It was a
+  p95 close to the level without a network (3.4 units in the earlier run,
+  2.9 in this one): 3.8 at 44 ms, 8.1 at 90 ms. The simulation's 2.5 at
+  90 ms was the best case of its one key pattern (above).
+- **What is left is the server's own lag.** Over each whole match, 2 of 206
+  corrections at 44 ms and 7 of 210 at 90 ms moved the runner more than 10
+  units; before, 183 of 196 and 129 of 137 did. For the 15 corrections over
+  8 units, the server's position after the named packet was 5.4 to 28.0
+  units away from the position the client had reported in that very packet,
+  while the runner's packets reached the server 22 to 53 ms apart. So these
+  are not the round trip: while a turn is being clipped the server falls
+  behind packet by packet, and the client hears of it at most every 400 ms.
+- **Larger than the capture distance** (36 units), over the whole match at
+  90 ms: 91 of 137 corrections before, 1 of 210 after.
+- **The number of corrections did not change,** and was not expected to.
+  With no network nothing changed.
+
+One match per row; loss was not played again; nothing here was measured
+over a real distance or with real players.
 
 ### Limits of the measurement
 
