@@ -54,6 +54,8 @@ body { overscroll-behavior: none; touch-action: none; user-select: none; -webkit
 }
 .halves .half { margin: 0 2px; color: var(--line); }
 .halves .half.done, .halves .half.current { color: var(--fg); }
+.top .self { font-size: var(--fs-s); font-weight: 700; }
+.top .self:empty { display: none; }
 .vs { color: var(--muted); font-size: var(--fs-s); }
 .note { color: var(--warn); font-size: var(--fs-s); }
 
@@ -86,6 +88,8 @@ canvas { display: block; }
 .screen[data-role="HUNTER"] .big { color: var(--hunter); }
 .screen[data-role="RUNNER"] .big { color: var(--runner); }
 .screen .sub { color: var(--muted); font-size: var(--fs-s); margin: 8px 0 0; }
+.screen .me-line { color: var(--muted); font-size: var(--fs-s); margin: 12px 0 0; overflow-wrap: anywhere; }
+.screen .me-name { color: var(--fg); font-weight: 700; }
 .screen button { font: inherit; font-size: var(--fs-l); padding: 12px 32px; margin-top: 6px; border-radius: 8px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 800; cursor: pointer; }
 .screen button:hover { filter: brightness(1.08); }
 .screen button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }

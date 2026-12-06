@@ -6,6 +6,9 @@
 // the hunter, a circle for the runner), as on the arena and in the top
 // strip. A screen that appears slides in once; called again every frame
 // with the same content, it changes nothing.
+//
+// The searching and match-end screens say whose name the player plays
+// under (section 3.7): "Playing as SwiftFox4821".
 
 import type { Role } from "../net/protocol";
 
@@ -19,6 +22,8 @@ export class Screens {
   private readonly line: HTMLParagraphElement;
   private readonly big: HTMLDivElement;
   private readonly sub: HTMLParagraphElement;
+  private readonly me: HTMLParagraphElement;
+  private readonly meName: HTMLSpanElement;
   private readonly button: HTMLButtonElement;
   private titleKey = "";
   current: ScreenName = "none";
@@ -38,11 +43,16 @@ export class Screens {
     this.big.className = "big";
     this.sub = document.createElement("p");
     this.sub.className = "sub";
+    this.me = document.createElement("p");
+    this.me.className = "me-line";
+    this.meName = document.createElement("span");
+    this.meName.className = "me-name";
+    this.me.append("Playing as ", this.meName);
     this.button = document.createElement("button");
     this.button.type = "button";
     this.button.textContent = "Play again";
     this.button.addEventListener("click", () => this.onPlayAgain());
-    this.box.append(this.kicker, this.title, this.reason, this.line, this.big, this.sub, this.button);
+    this.box.append(this.kicker, this.title, this.reason, this.line, this.big, this.sub, this.me, this.button);
     root.append(this.box);
     this.hide();
   }
@@ -62,6 +72,14 @@ export class Screens {
     setText(this.big, s.big ?? "");
     setText(this.sub, s.sub ?? "");
     this.button.hidden = s.button !== true;
+    this.me.hidden = !(name === "looking" || name === "end") || this.meName.textContent === "";
+  }
+
+  /** name sets the player's name on the screens that show it. */
+  name(n: string): void {
+    if (this.meName.textContent === n) return;
+    this.meName.textContent = n;
+    this.me.hidden = !(this.current === "looking" || this.current === "end") || n === "";
   }
 
   /** setTitle writes title, followed by the role (coloured, with its mark) if any. */

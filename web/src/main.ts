@@ -363,10 +363,12 @@ function frame(now: number, dtMs: number): void {
     remainingMs,
     half: g?.room.half() ?? 1,
     done: g?.room.halves.length ?? 0,
+    name: identity.current()?.username ?? "",
     opponent: g?.room.opponent()?.name ?? "",
     note: trouble ? "reconnecting…" : "",
     urgent: lastSeconds,
   });
+  screens.name(identity.current()?.username ?? "");
   updateScreens(g, now);
   cues.update(now);
 
