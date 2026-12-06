@@ -124,8 +124,17 @@ export class Identity {
   async ensure(now: number): Promise<StoredIdentity> {
     if (this.cur === null) this.cur = parseStored(this.store.getItem(STORAGE_KEY));
     if (this.cur === null) return this.createGuest();
-    if (this.dueForRenewal(now)) return this.renew();
-    return this.cur;
+    if (!this.dueForRenewal(now)) return this.cur;
+    const cur = this.cur;
+    try {
+      return await this.renew();
+    } catch (e) {
+      // Due only because the name changed: the token still works and
+      // carries the old name until a renewal gets through. Playing under
+      // the old name beats not playing.
+      if (this.cur === cur && cur.nameStale === true && !this.expiring(now)) return cur;
+      throw e;
+    }
   }
 
   /**
@@ -134,7 +143,12 @@ export class Identity {
    */
   dueForRenewal(now: number): boolean {
     if (this.cur === null) return false;
-    if (this.cur.nameStale === true) return true;
+    return this.cur.nameStale === true || this.expiring(now);
+  }
+
+  /** expiring: under EARLY_RENEWAL_MS left on the token at now. */
+  private expiring(now: number): boolean {
+    if (this.cur === null) return false;
     const exp = Date.parse(this.cur.expiresAt);
     return !Number.isFinite(exp) || exp - now < EARLY_RENEWAL_MS;
   }

@@ -408,6 +408,30 @@ describe("rename", () => {
     expect(s.guests()).toBe(0);
   });
 
+  test("renamed but not renewed, reloaded while logins still fail: the page goes on with the token it has", async () => {
+    const s = account({ login: ["net", "net"] });
+    const kv = kvWith(stored(NOW + 3600_000));
+    const idn = new Identity(new Api(s.fetch), kv);
+    await idn.ensure(NOW);
+    expect(await idn.rename("Trinity")).toBe("ok-stale");
+    const reloaded = new Identity(new Api(s.fetch), kv);
+    const id = await reloaded.ensure(NOW);
+    expect(id).toMatchObject({ playerId: STORED_ID, username: "Trinity", token: "old-token", nameStale: true });
+    // Still due: the next chance out of a match tries again.
+    expect(reloaded.dueForRenewal(NOW)).toBe(true);
+    expect(s.guests()).toBe(0);
+  });
+
+  test("renamed but not renewed, and the token is about to run out: the failure is the caller's", async () => {
+    const s = account({ login: ["net", "net"] });
+    const kv = kvWith(stored(NOW + 3600_000));
+    const idn = new Identity(new Api(s.fetch), kv);
+    await idn.ensure(NOW);
+    expect(await idn.rename("Trinity")).toBe("ok-stale");
+    const reloaded = new Identity(new Api(s.fetch), kv);
+    await expect(reloaded.ensure(NOW + 3600_000 - 60_000)).rejects.toThrow();
+  });
+
   test("renamed but not renewed, same page: the next renewal out of a match takes the new name", async () => {
     const s = account({ login: ["net"] });
     const kv = kvWith(stored(NOW + 3600_000));
