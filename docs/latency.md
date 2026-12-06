@@ -594,6 +594,203 @@ visual pass did not change the latency. Its frame callback takes 0.3 ms (p50)
 and 0.5 ms (p95) while playing. In the live view 720 of 767 frames were
 between 55 and 70 ms behind; the rest were, as before, not traced.
 
+## Corrections over a distance (Ghost Tag client), measured 2026-12-05
+
+Everything above is about how long a message takes. This section is about
+something the earlier measurements did not look at: what the player's own
+character does when the server corrects it, and how that depends on the
+network. It was measured after a match between a player in Türkiye and one
+in Italy felt laggy: the own character was pulled back now and then, and
+stuttered.
+
+Nothing in the game was changed for this measurement. The change that
+follows from it is decided in the Ghost Tag design document, section 17; its
+numbers will be added here when it is made.
+
+### The path, from one of the two players
+
+From the same laptop as the "Production" section, this time on Wi-Fi, to the
+production server, 2026-12-05 12:30–12:51 UTC (20 minutes). Three things ran
+side by side: a ping to the server and one to the home router, five a second
+each, and one keep-alive HTTPS connection asking the gateway's health
+endpoint every 200 ms. The last is the closest to the game's WebSocket: one
+long-lived TCP stream, on which a lost segment shows as a late answer.
+
+| What | Sent | Lost | p50 | p95 | p99 | max |
+|---|---|---|---|---|---|---|
+| Ping, server | 6 000 | 12 (0.20 %) | 45.7 ms | 46.8 ms | 49.3 ms | 231.9 ms |
+| Ping, home router | 6 000 | 10 (0.17 %) | 3.3 ms | 4.1 ms | 6.8 ms | 119.7 ms |
+| HTTPS request on one connection | 6 000 | 0 | 41.9 ms | 44.6 ms | 53.5 ms | 229.9 ms |
+
+- **The path is steady.** Ninety-nine of a hundred pings came back within
+  4 ms of the median.
+- **The hiccups are mostly the first hop.** 16 server pings were more than
+  20 ms slower than the median; for 11 of them the router ping with the same
+  sequence number took more than 20 ms or was lost.
+- **A late answer on the stream is about 180 ms late.** 31 of the 6 000
+  requests were answered more than 60 ms later than the median, one every
+  40 seconds or so, and the median of those was 223 ms. That is what a
+  retransmitted segment looks like; the segments themselves were not
+  captured.
+
+The other player's path was not measured.
+
+### The game over an emulated network
+
+Setup: the local stack and the built client, as in the browser measurement
+above; Chrome headless, two pages playing one match against each other, both
+drawing at 60 Hz. Each page reaches the gateway through its own TCP proxy
+(`socat` in a container), and the proxy's network interface is given a delay,
+jitter or loss with `tc netem`. "44 ms" below means 22 ms on each direction of
+each player's connection: a 44 ms round trip for each player, about the path
+measured above.
+
+Both pages hold arrow keys in a square: one direction for 600 ms, then a 90°
+turn. That is a player on the keyboard turning hard and often; it is not a
+recording of a real match. The pages record every WebSocket frame with their
+own clock, and the developer probe records what was drawn. Of each half the
+seconds 1 to 28 count, before the arena starts to shrink: 54 seconds per role
+and run.
+
+- **Corrections**: the `clamp` messages the page received.
+- **Pull**: how far a correction moved the character, the distance between
+  the position in the `clamp` and where the client was when it arrived (its
+  last packet, carried forward by that packet's velocity).
+- **Backward packets**: position packets that report a move against the
+  direction of the packet before (both moves over 2 units). A character that
+  runs and turns by right angles sends none.
+- **Gaps**: the time between two of the opponent's packets arriving; they are
+  sent 40 ms apart.
+
+The runner's own character:
+
+| Network, each player | Corrections | per minute | Pull p50 | Pull p95 | Backward packets |
+|---|---|---|---|---|---|
+| none (0 ms) | 109 | 121 | 0.9 | 3.4 | 0 |
+| 44 ms | 120 | 133 | 10.8 | 22.0 | 79 |
+| 44 ms, ± 5 ms jitter | 122 | 136 | 12.3 | 21.7 | 81 |
+| 44 ms, 0.5 % loss | 120 | 133 | 12.2 | 35.1 | 71 |
+| 44 ms, 2 % loss | 86 | 96 | 14.4 | 51.5 | 79 |
+| 90 ms | 108 | 120 | 46.9 | 67.9 | 127 |
+
+Pull is in arena units; the runner covers 260 units a second and is caught
+at 36.
+
+The hunter was not corrected once in any run. What the hunter's page saw of
+the runner:
+
+| Network, each player | Gap p50 | Gap p99 | Gap max | Gaps over 100 ms | Picture behind the sender, p50 |
+|---|---|---|---|---|---|
+| none (0 ms) | 40.1 ms | 47.7 ms | 67 ms | 0 | 61.5 ms |
+| 44 ms | 40.0 ms | 50.1 ms | 70 ms | 0 | 106.6 ms |
+| 44 ms, ± 5 ms jitter | 40.1 ms | 54.7 ms | 77 ms | 0 | 101.3 ms |
+| 44 ms, 0.5 % loss | 40.0 ms | 100.4 ms | 110 ms | 13 | 105.9 ms |
+| 44 ms, 2 % loss | 39.6 ms | 107.2 ms | 114 ms | 24 | 107.2 ms |
+| 90 ms | 40.0 ms | 50.8 ms | 69 ms | 0 | not usable |
+
+The percentiles are the mean of the two halves'. At 90 ms the matching of
+drawn positions to the sender's path gave 64.3 ms, less than the buffer and
+the path together allow (60 + 90); the method fails there, probably because
+the runner's path doubles back, and the figure is not used.
+
+### Reading it
+
+- **The corrections do not come from the network.** The runner is corrected
+  twice a second with no network at all, and the count hardly moves with
+  delay, jitter or loss. The client turns at exactly the server's turn limit,
+  frame by frame; the server measures the turn packet by packet, over the
+  spacing of the packets' arrival. A page at 60 Hz puts two or three frames
+  into a 40 ms packet, and a packet with three asks for more turn than 40 ms
+  allow: in a trace of one 90° turn (simulated, below), 0.175 to 0.31 rad
+  against a limit of 0.168. Once one packet is clipped the server's heading
+  is behind, and every packet until the turn ends is clipped too, by 0.09
+  units at first and 1.25 at the end. The hunter has no turn limit; a runner
+  that never turns is not clipped in the simulation.
+- **The size of a correction is the network.** On a `clamp` the client takes
+  the server's position. That position belongs to a packet sent one round
+  trip earlier, so the character loses what it ran since: 0.9 units with no
+  network, 10.8 at 44 ms (260 units a second over 44 ms is 11.4), 46.9 at
+  90 ms. After the jump the client's next packet reports a place behind the
+  one before it: 79 such packets in 54 seconds at 44 ms, none without a
+  network. The server, which has moved on meanwhile, reads a step backwards
+  as a turn and clips it again; in the simulation the share of clipped
+  packets rises from 54 % with no network to 89 % at 44 ms and 99 % at
+  90 ms. At 90 ms one correction is larger than the capture distance.
+- **Loss makes the opponent's picture jump.** With 0.5 % loss the hunter's
+  page waited more than 100 ms for the runner's next packet 13 times in 54
+  seconds, and drew the runner moving at more than twice its speed in 15
+  frames, against 1 frame without loss. Loss also makes the largest pulls
+  larger (p95 35 against 22).
+- **The picture of the opponent is older by the path.** 61.5 ms on one
+  machine, as measured before; 106.6 ms with 22 ms from each player to the
+  server.
+
+### The same thing in a simulation, and the candidate fixes
+
+To try changes without making them, the mechanism was rebuilt outside the
+browser: the client's own `Predictor` and `validateMove`
+(`web/src/game/predict.ts`) on a simulated clock, one millisecond at a time,
+with the server's side played by the same `validateMove` over the arrival
+spacing and a `clamp` at most every 400 ms. As the game is today it gives, at
+44 ms, 149 corrections a minute and a pull of 8.6 / 18.9 (p50 / p95), against
+133 and 10.8 / 22.0 in the browser; with no network 141 and 1.2 / 1.4 against
+121 and 0.9 / 3.4. It is a model of the mechanism, close enough to compare
+candidates; it is not a measurement of the game.
+
+Each candidate alone, 56 simulated seconds of the same key pattern. The
+number is the sum of all pulls per second: how many units a second the
+corrections move the character.
+
+| Candidate | 0 ms | 44 ms | 90 ms | 150 ms | 44 ms, 0–15 ms jitter | 44 ms, 0–40 ms jitter |
+|---|---|---|---|---|---|---|
+| As it is | 2.2 | 28.9 | 91.6 | 104.1 | 37.9 | 57.0 |
+| The `clamp` names its packet, the client replays what it did since | 2.2 | 4.7 | 4.4 | 26.9 | 5.0 | 9.1 |
+| The server keeps a turn allowance of 0.25 rad | 1.5 | 4.1 | 80.5 | 85.8 | 4.2 | 6.1 |
+| The client turns at 90 % of the limit | 1.6 | 2.6 | 40.5 | | 29.1 | 53.5 |
+| The server reports only clips over 2 units | 2.2 | 5.8 | 87.1 | | 7.6 | 38.7 |
+| Replay and turn allowance together | | 1.6 | 2.2 | 2.8 | 1.7 | 1.6 |
+
+Empty cells were not run. With the replay the pull per correction is
+1.7 / 3.5 units at 44 ms and 1.7 / 2.5 at 90 ms (p50 / p95), and no packet
+goes backwards; at 150 ms the p95 is 29.1. The replay is the only single
+candidate that holds from 44 to 90 ms, and it leaves the rule of the game
+alone; it does not reduce the number of corrections. None of the candidates
+has been tried in a browser yet.
+
+### In production, the same day
+
+The match that prompted this was played on 2026-12-05 between 12:07:32 and
+12:10:32 UTC. Read afterwards from production's Prometheus, as the raw
+counters at the two ends of that window:
+
+| What | Count |
+|---|---|
+| Matches started | 3 |
+| Matches completed | 1 |
+| Forfeits | 2 |
+| Join timeouts | 1 |
+| Position packets the server processed | 1 014 |
+| of them clipped (`event="clamp"`) | 277 (27 %) |
+| Position packets dropped by the server | 0 |
+| Time inside the server, mean | 0.22 ms |
+
+A player sends 25 packets a second, so 1 014 packets are about 40 seconds
+of one player moving, for the whole window. 224 of the 277 clipped packets
+fall in the first minute, when one connection was open. Whether the forfeits were meant is not in the counters.
+The server dropped nothing and held a packet for a fifth of a millisecond:
+what the players felt was not the server's time.
+
+### Limits of the measurement
+
+- The key pattern is hard on the turn limit by construction. It was not
+  compared with how real players move; the production window above is the
+  only figure from real play, and it is 40 seconds.
+- One run per row, of 54 seconds per role. The pull is reconstructed from
+  the packets around the correction, not read from the client's state.
+- The emulated network delays and drops packets evenly; a real path does
+  neither. The Italian player's path is unknown.
+- The rig's scripts are not in the repository.
+
 ## Not done
 
 - **Cross-replica relay.** The relay fans out from one replica's hub, so two

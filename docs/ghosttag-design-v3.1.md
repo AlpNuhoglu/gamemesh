@@ -2,7 +2,8 @@
 
 **Sürüm:** v3.1 (kesinleşmiş spesifikasyon; 2026-11-16 uygulama kararları
 bölüm 13'te, 2026-11-22 istemci adımının kararları bölüm 14'te, 2026-12-01
-açılış ayarı bölüm 15'te, 2026-12-02 ad ve kimlik kararları bölüm 16'da)
+açılış ayarı bölüm 15'te, 2026-12-02 ad ve kimlik kararları bölüm 16'da,
+2026-12-06 düzeltmenin yeniden oynatılması bölüm 17'de)
 **Proje:** GameMesh — Faz 3 demo istemcisi
 
 ---
@@ -186,6 +187,12 @@ geri gönderilen `clamp` uyarısı oyuncu başına en fazla 2–3 mesaj/sn (min
 400 ms aralık) ile kısıtlanır. Böylece hile deneyen istemci sınır değerlerini
 deneme yanılmayla hızlıca tarayamaz ve sunucu geri bildirim taşmasına
 zorlanamaz.
+
+Bildirim, konumun ait olduğu paketin `seq` değerini taşır (2026-12-06,
+bölüm 17): istemci düzeltmeyi o paketten sonra yaptıklarıyla birleştirir
+(bölüm 3.1). Kısıtlama aynı kalır. `seq`, hangi paketin kırpıldığını açıkça
+söyler; taramayı hızlandırmaz, çünkü bildirim sıklığı değişmez ve kırpılmış
+konum zaten mesajdaydı.
 
 ### 1.3 Halka Tamponu ve Simetrik Yakalama Kontrolü
 
@@ -375,8 +382,27 @@ bağlıdır (ikinci sekme tek bağlantının kopmasını örter).
 
 Oyuncu yön girdisini uyguladığı anda istemci karakteri yerel hız formülüyle
 **anında** hareket ettirir ve 25 Hz'de (40 ms) tek birleşik paket gönderir.
-Sunucu reconciliation yapmadığı için istemci kendi hareketini asla geri
-zıplatmaz; yalnızca sunucudan `clamp` geldiğinde yumuşak düzeltme uygular.
+Sunucu paketleri tek tek onaylamaz; istemci kendi hareketini yalnızca
+sunucudan `clamp` geldiğinde düzeltir.
+
+**Düzeltme yeniden oynatılır (2026-12-06, bölüm 17).** `clamp`, sunucunun
+belirli bir paketi işledikten sonraki konumudur ve o paketin `seq` değerini
+taşır. Mesaj istemciye ulaştığında istemci o paketten bu yana bir
+gidiş-dönüş süresi kadar daha hareket etmiştir. İstemci bu yüzden sunucunun
+konumuna geçer ve **o paketten sonraki karelerini aynı formülle yeniden
+uygular**: karakter, sunucunun bildirdiği yerden bugüne getirilir; bir
+gidiş-dönüş önceki yerine geri çekilmez. Çizim, eski yerinden yeni yerine
+150 ms içinde kayar.
+
+Bunun için istemci son 1 saniyenin karelerini saklar: girdi, kare süresi, o
+karede kullandığı arena yarıçapı ve karenin hangi paketle gideceği. Geçmiş,
+yarı başında ve karakterin yeri bir `snap`'ten alındığında boşalır. `seq`
+taşımayan bir `clamp` için (eski sunucu) davranış eskisidir: sunucunun
+konumuna geçilir, hiçbir şey yeniden oynatılmaz.
+
+Bu, girdi tabanlı reconciliation değildir: sunucu girdi değil konum
+doğrular, her paketi onaylamaz ve kendi tarafında geçmişi geri sarmaz
+(bölüm 10).
 
 ### 3.2 Rakip karakter — remote interpolation
 
@@ -467,6 +493,7 @@ sayılar oyun kuralı değildir; sunum ve bağlantı ayarlarıdır:
 | Erken yenileme | 10 dk | Bölüm 3.6 |
 | `1001` sonrası yeniden bağlanma | 0,25–2,25 sn, rastgele | Bölüm 3.6 |
 | `clamp` yumuşatması | 150 ms | Düzeltmenin çizimde yayıldığı süre; durum anında düzelir |
+| Kare geçmişi | 1 sn | `clamp`'ten sonra yeniden oynatılan kareler (bölüm 3.1). Gidiş-dönüş bundan uzunsa eldeki kadarı oynatılır |
 | İz kuyruğu | 500 ms | İzin sönümlenen kısmı (2,5 sn'lik tamponun fazlası) |
 | Görsel yarıçap | `d_capture` × 0,4 | Karakterin çizim boyutu |
 | Kırpma eşiği | 10⁻⁶ | Sunucudaki kayan nokta eşiğinin aynısı |
@@ -781,7 +808,7 @@ en fazla **1024 bayt**.
 | `pos` (yayın) | Server → Room | 25 Hz (40 ms) | `{"t":"pos","from":"p_9f2a","sts":173168040,"x":120.4,"y":-45.2,"vx":180,"vy":-90}` | ~84 B |
 | `ping` / `pong` | Client ↔ Server | 0,5 Hz | `{"t":"ping","cts":173168}` | ~28 B |
 | `snap` | Server → Room | Olay bazlı | `{"t":"snap","state":"HALF_1_ACTIVE","sts":173168000,"rem_ms":45000,"r":500,"players":[{"id":"p_9f2a","name":"SwiftFox4821","role":"HUNTER","x":-450,"y":0,"theta":0,"connected":true}, …],"cfg":{…}}` | ~600 B |
-| `clamp` | Server → tek istemci | İhlalde, max 2,5 Hz | `{"t":"clamp","x":118.0,"y":-44.0,"theta":1.52}` | ~52 B |
+| `clamp` | Server → tek istemci | İhlalde, max 2,5 Hz | `{"t":"clamp","seq":142,"x":118.0,"y":-44.0,"theta":1.52}` | ~56 B |
 | `half_end` | Server → Room | 2 kez/maç | `{"t":"half_end","half":1,"reason":"CAPTURE","dur_ms":28400,"hunter":"p_9f2a","runner":"p_1b3c"}` | ~145 B |
 | `match_end` | Server → Room | 1 kez/maç | `{"t":"match_end","winner":"p_9f2a","is_draw":false,"ranked":true,"deltas":{"p_9f2a":61,"p_1b3c":5}}` | ~165 B |
 
@@ -838,6 +865,15 @@ yalnızca sıralama ve titreşim düzeltme içindir; duvar saati taşımaz.
 sunucu tarafından JWT kimliğinden yazılır, `sts` sunucu alım zamanıdır.
 İstemci iddiası hiçbir alanda taşınmaz — `vx`/`vy` yalnızca dead-reckoning
 ipucudur.
+
+**`clamp.seq` (2026-12-06).** `x`, `y`, `theta` sunucunun bu `seq`'li `pos`
+paketini işledikten sonraki durumudur; istemci o paketten sonraki karelerini
+bu konumun üstüne yeniden uygular (bölüm 3.1). Paketsiz bir düzeltmede
+(paketi kesilmiş oyuncuyu daralan arenanın içine alan kural, bölüm 1.2)
+alan, o oyuncudan en son kabul edilen paketin `seq`'idir; henüz kabul
+edilmiş paket yoksa alan mesajda yer almaz. Alanın eklenmesi iki yönde de
+uyumludur: alanı tanımayan istemci onu okumaz ve eskisi gibi davranır;
+alanı bulamayan istemci (eski sunucu) hiçbir şeyi yeniden oynatmaz.
 
 **`match_end` beraberlikte:** `winner` boş dize, `is_draw: true`.
 Puansız maçta (`ranked: false`) `deltas` tüm oyuncular için 0'dır.
@@ -920,7 +956,7 @@ kopuksa maç geçersizdir (bölüm 2).
 2. İnsan istemcisi için `seq <= LastSeq` kontrolü (bot iç tick kullanır).
 3. `now := time.Now()` ile bölüm 1.2 doğrulaması: `has_prev_motion`, `ω_max`
    (kaçak için), `V_izin`, `R(t)`. Kırpma olduysa ve son bildirimden ≥ 400 ms
-   geçtiyse ilgili istemciye `clamp` yolla.
+   geçtiyse ilgili istemciye, bu paketin `seq` değeriyle `clamp` yolla.
 4. Doğrulanmış `(now, validX, validY)` kaydını halka tampona yaz.
 5. Doğrulanmış konumu ve `vx`, `vy` öngörü vektörünü odaya yayınla.
 6. **Simetrik yakalama kararı:** gelen oyuncunun doğrulanmış konumunu diğer
@@ -1279,7 +1315,7 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
 | Tek mod: 1v1, iki yarılı, rol değişimli | İkinci mod, harita seçimi, zorluk seviyesi |
 | Misafir JWT ile tek tıkla anında giriş; isteyen adını değiştirir (2026-12-02) | E-posta/şifre kaydı, addan öte profil düzenleme |
 | 5 sn matchmaking + bulunamazsa doğrulamalı asimetrik bot | Geçmiş insan maçlarının Ghost replay arşivi |
-| Sunucu yön/hız doğrulaması + `R(t)` arena daralması | Sunucu-istemci reconciliation, geçmiş geri sarma |
+| Sunucu yön/hız doğrulaması + `R(t)` arena daralması; istemci `clamp`'i yeniden oynatır (2026-12-06) | Girdi tabanlı reconciliation, sunucuda geçmiş geri sarma |
 | Masaüstü (fare/klavye) + mobil (yüzer thumbstick) | Özel oda kurma, arkadaş davet linki |
 | Günlük ve genel Redis skor tablosu | Kozmetik mağaza, başarımlar, sohbet |
 
@@ -1317,6 +1353,38 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   2–3 birim büyür. İstemci `clamp` mesajını uygulayınca kapanır; `clamp` en
   fazla 400 ms'de bir gönderildiği için bu, en kötü durumda ~10 paketlik bir
   sapmadır.
+- **Keskin dönen kaçak, ağ olmasa da sık düzeltilir.** Yukarıdaki durum
+  için paketlerin kümelenmesi gerekmez (ölçüm 2026-12-05, bölüm 17). İstemci
+  tam sunucunun sınırında döner (`ω_max`), kare başına; sunucu ise dönüşü
+  paket başına, varış aralığıyla ölçer. 60 Hz çizen bir sayfanın 40 ms'lik
+  paketleri iki ya da üç kare taşır; üç kare taşıyan paketin istediği
+  dönüş sınırı aşar (izlenen: 0,168 rad sınıra karşı 0,175–0,31 rad) ve bir
+  kez kırpılınca dönüşün kalanı da kırpılır. Aynı makinede, ağsız, gerçek
+  tarayıcıda 600 ms'de bir 90° dönen kaçak dakikada 121 `clamp` aldı, avcı
+  hiç almadı; hiç dönmeyen kaçak simülasyonda hiç kırpılmaz. Düzeltmelerin
+  her biri küçüktür (ortanca 0,9 birim).
+  Yeniden oynatma (bölüm 3.1) bunların sayısını değiştirmez; büyüklüğünü
+  ağ gecikmesinden bağımsız kılar. Tetikleyiciyi kaldırmak, doğrulama
+  kuralını ya da istemcinin dönüş hızını değiştirmek demektir; yapılmadı
+  (bölüm 17).
+- **Yeniden oynatma uzak oyuncuda yetmez.** Simülasyonda 150 ms
+  gidiş-dönüşte düzeltme başına çekilme hâlâ büyüktür (p95 29 birim;
+  yakalama mesafesi 36); 90 ms'de 2,5 birimdir. Arada nerede bozulduğu ve
+  nedeni izlenmedi; tarayıcıda 90 ms'nin üstü ölçülmedi.
+- **Kaybolan bir paket akışı durdurur.** Oyun trafiği tek TCP akışıdır
+  (WebSocket); kaybolan bir parça yeniden gönderilene kadar arkasındaki
+  paketler bekler. Ölçülen (2026-12-05, bir ev bağlantısından prod'a 20
+  dakika): 6000 isteğin 31'i olağandan 60 ms'den fazla geç yanıtlandı,
+  tipik gecikme 180 ms. %0,5 kayıp taklit edildiğinde rakibin paketleri
+  arasında 54 saniyede 11–13 kez 100 ms'yi aşan boşluk oluştu. Yeniden
+  oynatma buna dokunmaz. Olası yollar başka bir taşıma (WebTransport, WebRTC
+  veri kanalı) ya da daha uzun bir enterpolasyon tamponudur; hiçbiri
+  ölçülmedi ve v1 dışındadır.
+- **Avcının gördüğü kaçak, yolun süresi kadar eskidir.** Canlı görüntü
+  `interp_ms` (60 ms) artı iki oyuncunun sunucuya tek yön süreleridir:
+  ölçülen, ağsız 61,5 ms; her oyuncuda 44 ms gidiş-dönüşle 106,6 ms.
+  Yakalama kararı ekrandaki görüntüyle değil sunucunun konumlarıyla verilir
+  (bölüm 1.3); aradaki farkın oyunda nasıl hissedildiği ölçülmedi.
 - **Dönüş hız cezası paket başına uygulanır.** `V_izin` tek adımın
   dönüşünden hesaplanır, dolayısıyla en yüksek hızda dönen bir kaçağın
   1 saniyede kat edebildiği mesafe paket hızına hafifçe bağlıdır. Ölçülen:
@@ -1619,3 +1687,93 @@ sunucudan `401` alır ve oyuncusunu yeni bir misafir sanardı.
 harfli adlar; tekilliği veritabanında zorlayan kısıt; ad değişince
 oturumların iptali; "maç dışında" koşulunun sunucuda denetlenmesi. Her
 birinin sonucu bölüm 11'de yazılıdır.
+
+---
+
+## 17. Düzeltmenin Yeniden Oynatılması (2026-12-06)
+
+**Sorun.** Farklı ülkelerden iki oyuncu arasındaki maçta oyun "ping'li"
+hissediliyordu: kendi karakteri ara ara geri çekiliyor, takılıyordu.
+Sunucunun paketi tuttuğu süre milisaniyenin altındadır (`docs/latency.md`);
+sorun orada değildi.
+
+**Ölçüm.** Yöntem, düzenek ve bütün sayılar `docs/latency.md`'dedir
+("Corrections over a distance"). Gerçek tarayıcı ve gerçek sunucu, taklit
+edilen ağ; kaçak klavyeyle 600 ms'de bir 90° döner:
+
+| Ağ (oyuncu başına gidiş-dönüş) | `clamp`/dk | Düzeltme başına çekilme, ortanca / p95 (birim) | Geriye giden paket (54 sn'de) |
+|---|---|---|---|
+| Yok (0 ms) | 121 | 0,9 / 3,4 | 0 |
+| 44 ms | 133 | 10,8 / 22,0 | 79 |
+| 44 ms + 5 ms titreşim | 136 | 12,3 / 21,7 | 81 |
+| 44 ms + %0,5 kayıp | 133 | 12,2 / 35,1 | 71 |
+| 90 ms | 120 | 46,9 / 67,9 | 127 |
+
+Avcı hiçbir koşuda `clamp` almadı. İki ayrı şey ölçüldü:
+
+- **Tetikleyici ağdan bağımsızdır.** Keskin dönen kaçağın paketleri ağ
+  olmasa da kırpılır (bölüm 11); kırpma küçüktür ve 400 ms'de bir bildirilir.
+- **Büyüklük ağla artar.** İstemci `clamp` gelince sunucunun konumuna
+  geçiyordu; o konum bir gidiş-dönüş önce gönderilmiş bir pakete aittir.
+  Karakter o sürede kat ettiği yolu kaybediyordu (260 birim/sn ile 44 ms'de
+  11 birim). Geri çekilen istemcinin sonraki paketi bir öncekinin gerisini
+  bildiriyor, o arada ilerlemiş olan sunucu bunu dönüş sayıp yeniden
+  kırpıyordu (simülasyonda kırpılan paket oranı ağsız %54, 44 ms'de %89).
+  Yakalama mesafesi 36 birimdir; 90 ms'de bir düzeltme bundan büyüktü.
+
+Prod'da aynı gün oynanan oturumun üç dakikasında sunucu işlediği 1014
+konum paketinin 277'sini kırptı ve hiç paket düşürmedi.
+
+**Değerlendirilen yollar.** Her biri tek başına, istemcinin kendi tahmin
+koduyla kurulan bir simülasyonda denendi (simülasyon bugünkü durumu
+tarayıcıdaki ölçüme yakın verir: 44 ms'de dakikada 149 `clamp`, çekilme
+8,6 / 18,9). Sayı, düzeltmelerin karakteri saniyede toplam kaç birim
+çektiğidir:
+
+| Yol | 44 ms | 90 ms | 44 ms + 15 ms titreşim | Bedeli |
+|---|---|---|---|---|
+| Bugünkü durum | 28,9 | 91,6 | 37,9 | — |
+| **`clamp` paketini söyler, istemci yeniden oynatır (seçilen)** | 4,7 | 4,4 | 5,0 | Protokole bir alan, istemcide kare geçmişi. Düzeltme sayısı aynı kalır |
+| Sunucu dönüşe 0,25 rad pay tanır | 4,1 | 80,5 | 4,2 | Doğrulama kuralı, TypeScript eşi ve altın vektörler değişir; kaçak bir anda 0,25 rad fazla dönebilir. Uzak oyuncuda yetmez |
+| İstemci sınırın %90'ında döner | 2,6 | 40,5 | 29,1 | Kaçak %10 yavaş döner (denge); titreşimde ve uzak oyuncuda yetmez |
+| Yalnızca 2 birimden büyük kırpma bildirilir | 5,8 | 87,1 | 7,6 | Sunucu ile istemci daha uzun süre ayrı kalır; uzak oyuncuda yetmez |
+| Girdi tabanlı otoriter simülasyon | ölçülmedi | ölçülmedi | ölçülmedi | Protokol, doğrulama hattı ve bot yeniden yazılır |
+
+Seçilen yol, 44 ms'den 90 ms'ye bozulmayan tek yoldur ve oyunun kuralına
+dokunmaz. Yeniden oynatma ile dönüş payı birlikte 1,6 / 2,2 / 1,7
+verir; pay, tetikleyiciyi de azaltan sonraki adım olabilir. Bu adımda
+yapılmadı: kuralı değiştirir ve tek başına ölçülmesi gerekir.
+
+**Kararlar**
+
+| Konu | Karar | Bölüm |
+|---|---|---|
+| Düzeltme | İstemci sunucunun konumuna geçer ve `clamp`'in söylediği paketten sonraki karelerini yeniden uygular | 3.1 |
+| Protokol | `clamp`'e `seq` eklenir | 6 |
+| Paketsiz düzeltme | Son kabul edilen paketin `seq`'i; yoksa alan yok | 6 |
+| `seq`'siz `clamp` | Eski davranış: yeniden oynatma yok | 3.1, 6 |
+| Kare geçmişi | 1 sn; yarı başında ve yer `snap`'ten alınınca boşalır | 3.1, 3.5 |
+| Çizim | 150 ms'lik yumuşatma aynı kalır | 3.5 |
+| Doğrulama kuralı, altın vektörler | Değişmez | 1.2, 3.5 |
+| Bildirim kısıtı | 400 ms aynı kalır | 1.2 |
+| Yayın | Bayrak yok; eski istemci yeni sunucuyla, yeni istemci eski sunucuyla çalışır | 6 |
+
+**Beklenen ve ölçüt.** Simülasyonda çekilme 44 ms'de 1,7 / 3,5, 90 ms'de
+1,7 / 2,5 birime iner (ortanca / p95) ve geriye giden paket kalmaz. Ölçüt,
+aynı düzenekte gerçek tarayıcıyla 44 ve 90 ms'de çekilmenin ağsız düzeye
+(p95 3,4 birim) yakın olması, ağsız koşunun ve avcının değişmemesidir.
+Sonuç, ne çıkarsa, kod değişikliğiyle birlikte `docs/latency.md`'ye yazılır.
+`clamp` mesajlarının sayısı düşmez. Prod'daki sayaç mesajları değil kırpılan
+paketleri sayar ve simülasyonda az düşer (44 ms'de paketlerin %89'undan
+%68'ine): geri çekilmenin yol açtığı kırpmalar kalkar, dönüşünkiler kalır.
+İyileşme, `?debug=1` katmanındaki `clamps` satırının "last moved" değerinde
+görülür.
+
+**Sıra.** İki ayrı değişiklik: bu doküman ile ölçümün yazımı; sonra tek
+değişiklikte sunucu ve istemci. İkisi birlikte girer, çünkü ölçüt ikisini
+birlikte gerektirir ve alan iki yönde de uyumludur.
+
+**Bilerek yapılmayanlar.** Tetikleyicinin kaldırılması (dönüş payı ya da
+istemcinin dönüş hızı); girdi tabanlı reconciliation ve sunucuda geçmiş
+geri sarma; paket kaybındaki duraksamalar için başka bir taşıma ya da daha
+uzun bir enterpolasyon tamponu. Her birinin sonucu bölüm 11'de yazılıdır.
