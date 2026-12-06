@@ -578,6 +578,16 @@ taşımaya devam eder; bu yüzden istemci ad değişikliğinin hemen ardından
 token'ını yeniler ve bağlantıyı yeniden açar. Ad yalnızca maç dışında
 değiştirilir (bölüm 3.7).
 
+Ad kaydedilip yenileme başarısız olursa (ağ) yeni ad saklanır ve gösterilir,
+saklanan kimliğe "token eski adı taşıyor" işareti (`nameStale`) yazılır.
+İşaret durdukça kimlik yenilenmesi gereken sayılır: maç dışındaki ilk
+fırsatta ve sayfa yeniden yüklendiğinde yenileme denenir; başaran her
+yenileme işareti siler. Yenileme o anda da başarısızsa ve token'ın süresi
+dolmak üzere değilse oyuncu eski token'la, yani o maçta eski adıyla oynar;
+oyundan alıkonmaz. Ad değişikliği, hesabın silindiği ortaya çıkarsa yeni
+misafire uygulanmaz: tablonun `401` satırı işler, oyuncu üretilen adıyla
+yeni bir misafirdir ve adın kaydedilemediğini okur.
+
 **Her girişte aynı oyuncu.** Aynı tarayıcı profilinden dönen oyuncu aynı
 hesabı ve aynı adı bulur: kimlik `localStorage`'da durur, token eskimişse
 sırla yenilenir. Hesap, `GUEST_RETENTION` (30 gün) boyunca hiç token almazsa
@@ -612,6 +622,12 @@ altındaki etiket "you" olarak kalır: orada soru "hangisi benim"dir, "adım
 ne" değil. Adın yanındaki küçük düzenleme düğmesi yalnızca maç dışındaki
 ekranlarda vardır (eşleşme aranıyor, maç sonu).
 
+İstemcide (2026-12-06): üst şeritte ad yalnızca yazıdır. Arama ve maç sonu
+ekranlarının kutusunda "Playing as <ad>" satırı ve yanında düzenleme düğmesi
+durur; satır yerinde alana dönüşür, Enter kaydeder, Escape vazgeçer.
+Düzenleme açıkken oyun klavyeyi, fareyi ve dokunuşu bırakır, maç sonu
+ekranında "Play again" bekler.
+
 - **Yolu uzatmaz.** Zorunlu alan, maç öncesi form ya da onay adımı yoktur.
   Hiçbir şeye dokunmayan oyuncu üretilen adla, bugünkü sürede oynar.
 - **Arama ekranında düzenleme kuyruğu bekletir.** Düzenleme açılınca
@@ -619,7 +635,17 @@ ekranlarda vardır (eşleşme aranıyor, maç sonu).
   ad değişikliği token yenilemesi ve yeni bir WebSocket ister, `MatchFound`
   ise en-fazla-bir-kez iletilir (bölüm 11); kuyruktayken yeniden bağlanan
   istemci eşleşmesini kaçırabilirdi. Eşleşme düzenleme açılmadan hemen önce
-  bulunmuşsa maç başlar ve düzenleme kapanır.
+  bulunmuşsa maç başlar ve düzenleme kapanır. Ad isteği, kuyruktan çıkış
+  kesinleşmeden gönderilmez: `DELETE /queue` `200` döndüyse hemen; `404`
+  döndüyse (bilet zaten yoktu, eşleşmiş olabilir) yoldaki bir `MatchFound`
+  için 1,5 saniye beklendikten sonra. Cevapsız kalan `DELETE` yeniden
+  denenir. Reddedilen bir addan sonra alan açık kalır ve arama, oyuncu
+  kaydedene ya da vazgeçene kadar bekler.
+- **Maç sonu ekranında önce odadan çıkılır.** Soket her yeni bağlantıda
+  odasına yeniden katılır; bitmiş odaya katılım `JoinRejected` alır ve
+  istemci bunu "oda gitti, yeniden ara" diye okur. Ad değişikliğinin (ve maç
+  dışındaki erken yenilemenin) açtığı yeni bağlantıdan önce bitmiş oda bu
+  yüzden bırakılır; oyuncu "Play again"e basmadan maça girmez.
 - **Reddedilen ad yerinde söylenir.** Kurala uymayan, alınmış ya da izin
   verilmeyen ad ve saatlik sınırın dolması, alanın altında tek cümleyle
   yazılır; oyuncu eski adıyla oynamaya devam eder. Kurallar bölüm 9,
@@ -1518,9 +1544,9 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
 - **Yenilemesini adla yapan eski bir sekme, başka yerde yapılan ad
   değişikliğinden sonra hesabı kaybeder.** Yenilemenin oyuncu kimliğine
   taşınmasından (2026-12-06) önce açılmış ve hâlâ açık duran bir sekme
-  token'ını saklanan kullanıcı adıyla yeniler. Oyuncu adını başka bir
-  sekmede ya da başka bir cihazda değiştirirse, o sekmenin bir sonraki
-  yenilemesi hesabın artık taşımadığı adla yapılır ve `401` alır; eski
+  token'ını saklanan kullanıcı adıyla yeniler. Oyuncu adını aynı profilin
+  başka bir sekmesinde değiştirirse, o sekmenin bir sonraki yenilemesi
+  hesabın artık taşımadığı adla yapılır ve `401` alır; eski
   istemci bunu silinmiş hesap sanar (bölüm 3.6, tablonun yenileme `401`
   satırı), saklanan kimliği atar ve yeni bir misafir açar. Depo profil
   içinde ortak olduğu için aynı profilin öteki sekmeleri de bir sonraki
