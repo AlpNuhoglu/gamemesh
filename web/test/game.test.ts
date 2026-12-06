@@ -80,6 +80,111 @@ test("a clamp corrects the state, and the drawing glides", () => {
   expect(g.view(100)!.me.x).toBeCloseTo(-225, 9);
 });
 
+// The replay after a clamp (section 3.1). The hunter runs along +x from its
+// spawn point, one step per 16 ms frame; a packet reports the steps taken
+// before it.
+const right = { dx: 1, dy: 0, throttle: 1 };
+const stride = (cfg.v_hunter * 16) / 1000;
+
+function running(): { g: Game; a: number; b: number } {
+  const g = new Game("me", "room");
+  g.onMessage(snap("HALF_1_ACTIVE", "HUNTER", cfg.t_half_ms), 0);
+  g.frame(16, 16, right);
+  g.frame(32, 16, right);
+  const a = g.packet(40)!.seq; // reports two steps
+  g.frame(48, 16, right);
+  g.frame(64, 16, right);
+  g.frame(80, 16, right);
+  const b = g.packet(80)!.seq; // reports five
+  g.frame(96, 16, right); // the sixth is in no packet yet
+  return { g, a, b };
+}
+
+test("a clamp that names a packet: the steps taken after that packet are replayed onto it", () => {
+  // The server has the character 7 to the side after the first packet: the
+  // four steps since are taken again from there.
+  let { g, a, b } = running();
+  g.onMessage({ t: "clamp", seq: a, x: -300, y: 7, theta: 0 }, 100);
+  expect(g.pred.x).toBeCloseTo(-300 + 4 * stride, 9);
+  expect(g.pred.y).toBeCloseTo(7, 9);
+
+  // After the second packet: only the step no packet has reported.
+  ({ g, a, b } = running());
+  g.onMessage({ t: "clamp", seq: b, x: -300, y: 7, theta: 0 }, 100);
+  expect(g.pred.x).toBeCloseTo(-300 + stride, 9);
+
+  // A packet from before everything: all six.
+  ({ g, a, b } = running());
+  g.onMessage({ t: "clamp", seq: a - 1, x: -300, y: 7, theta: 0 }, 100);
+  expect(g.pred.x).toBeCloseTo(-300 + 6 * stride, 9);
+});
+
+test("the replay takes each step with the input it had", () => {
+  const g = new Game("me", "room");
+  g.onMessage(snap("HALF_1_ACTIVE", "HUNTER", cfg.t_half_ms), 0);
+  const first = g.packet(10)!.seq;
+  // The controls hand over one object and change it from frame to frame.
+  const held = { dx: 1, dy: 0, throttle: 1 };
+  g.frame(16, 16, held);
+  held.dx = 0;
+  held.dy = 1;
+  g.frame(32, 16, held);
+  g.onMessage({ t: "clamp", seq: first, x: -300, y: 7, theta: 0 }, 100);
+  expect(g.pred.x).toBeCloseTo(-300 + stride, 9);
+  expect(g.pred.y).toBeCloseTo(7 + stride, 9);
+});
+
+test("the replay takes each step in the arena it was taken in", () => {
+  // 40 s into the half the arena is 353 units and shrinking. The character
+  // runs into its edge, kept inside the radius of half a second later
+  // (leadMs); replayed from where it started, it ends where it was.
+  const g = new Game("me", "room");
+  const s = snap("HALF_1_ACTIVE", "HUNTER", 5000);
+  s.players[0] = { ...s.players[0]!, x: -340, y: 0 };
+  g.onMessage(s, 0);
+  const first = g.packet(10)!.seq;
+  for (let t = 16; t <= 160; t += 16) g.frame(t, 16, { dx: -1, dy: 0, throttle: 1 }, 500);
+  const edge = g.pred.x;
+  expect(edge).toBeCloseTo(-g.room.radius(160 + 500), 9);
+  g.onMessage({ t: "clamp", seq: first, x: -340, y: 0, theta: Math.PI }, 200);
+  expect(g.pred.x).toBeCloseTo(edge, 9);
+  expect(g.pred.lastCorrection).toBeCloseTo(0, 9);
+});
+
+test("a clamp that names no packet is the position alone", () => {
+  const { g } = running();
+  g.onMessage({ t: "clamp", x: -300, y: 7, theta: 0 }, 100);
+  expect([g.pred.x, g.pred.y]).toEqual([-300, 7]);
+});
+
+test("the replay reaches back one second", () => {
+  const g = new Game("me", "room");
+  g.onMessage(snap("HALF_1_ACTIVE", "HUNTER", cfg.t_half_ms), 0);
+  const first = g.packet(10)!.seq;
+  // Two seconds of steps, 20 ms apart, and no packet after the first.
+  for (let t = 20; t <= 2000; t += 20) g.frame(t, 20, right);
+  g.onMessage({ t: "clamp", seq: first, x: -400, y: 0, theta: 0 }, 2000);
+  // The steps taken from 1000 to 2000 ms: 51 of the 100.
+  expect(g.pred.x).toBeCloseTo(-400 + (51 * cfg.v_hunter * 20) / 1000, 9);
+});
+
+test("a new half starts with no steps to replay", () => {
+  const { g, a } = running();
+  g.onMessage(snap("ROLE_SWAP", "RUNNER", 3000), 200);
+  g.onMessage(snap("HALF_2_ACTIVE", "RUNNER", cfg.t_half_ms), 3200);
+  g.onMessage({ t: "clamp", seq: a - 1, x: 100, y: 7, theta: 0 }, 3300);
+  expect([g.pred.x, g.pred.y]).toEqual([100, 7]);
+});
+
+test("back from DISCONNECT_GRACE the steps from before it are not replayed", () => {
+  const { g, a } = running();
+  g.onMessage(snap("DISCONNECT_GRACE", "HUNTER", 40000), 200);
+  g.onMessage(snap("HALF_1_ACTIVE", "HUNTER", 40000), 1200);
+  expect([g.pred.x, g.pred.y]).toEqual([-225, 0]); // where the server anchors
+  g.onMessage({ t: "clamp", seq: a - 1, x: -300, y: 7, theta: 0 }, 1300);
+  expect([g.pred.x, g.pred.y]).toEqual([-300, 7]);
+});
+
 test("the arena shrinks with the half's clock", () => {
   const g = new Game("me", "room");
   g.onMessage(snap("HALF_1_ACTIVE", "HUNTER", cfg.t_half_ms), 0);

@@ -309,7 +309,7 @@ func (r *room) stepBot(now time.Time) {
 	if dt := botDt(r.cfg, b.mot, now); dt > 0 {
 		hint = target.sub(b.mot.pos).scale(1 / dt)
 	}
-	r.move(now, b, target, hint, time.Time{})
+	r.move(now, b, target, hint, time.Time{}, packetRef{})
 }
 
 // advance runs every transition whose deadline is not after now, each at
@@ -686,7 +686,7 @@ func (r *room) handlePos(now time.Time, id string, pk posPacket, arrived time.Ti
 	if p.hasSeq && pk.seq <= p.seq {
 		return // 2. reordered or duplicated in the network
 	}
-	if r.move(now, p, pk.raw, vec{pk.vx, pk.vy}, arrived) {
+	if r.move(now, p, pk.raw, vec{pk.vx, pk.vy}, arrived, packetRef{seq: pk.seq, ok: true}) {
 		p.seq, p.hasSeq = pk.seq, true
 	}
 }
@@ -708,16 +708,24 @@ func (r *room) step(now time.Time, p *player, raw vec) (clipped, captured bool, 
 	return clipped, ok && d <= r.cfg.DCapture, nil
 }
 
+// packetRef names the pos packet a position belongs to. The zero value
+// names none.
+type packetRef struct {
+	seq int64
+	ok  bool
+}
+
 // move takes p to raw at now through the pipeline, tells the room, and ends
-// the half on a capture. It reports whether the position was accepted.
-func (r *room) move(now time.Time, p *player, raw, hint vec, arrived time.Time) bool {
+// the half on a capture. from is the packet raw came in, for the clamp
+// message. It reports whether the position was accepted.
+func (r *room) move(now time.Time, p *player, raw, hint vec, arrived time.Time, from packetRef) bool {
 	clipped, captured, err := r.step(now, p, raw)
 	if err != nil {
 		r.obs.Count(EventInvalidPayload)
 		return false
 	}
 	if clipped {
-		r.clamped(now, p)
+		r.clamped(now, p, from)
 	}
 	r.out.BroadcastExcept(p.id, encodePos(p.quoted, r.sts(now), p.mot.pos, r.boundHint(p, hint)), arrived)
 	if captured {
@@ -728,8 +736,10 @@ func (r *room) move(now time.Time, p *player, raw, hint vec, arrived time.Time) 
 
 // clamped counts a correction and tells a human about it, at most once per
 // ClampInterval (section 1.2), so a cheating client cannot map the limits by
-// trial and error at packet rate.
-func (r *room) clamped(now time.Time, p *player) {
+// trial and error at packet rate. The message names the packet the corrected
+// position belongs to (from), so that the client can replay what it did
+// after it.
+func (r *room) clamped(now time.Time, p *player, from packetRef) {
 	if p.bot {
 		r.obs.Count(EventBotClamp)
 		return
@@ -739,9 +749,12 @@ func (r *room) clamped(now time.Time, p *player) {
 		return
 	}
 	p.lastClamp = now
-	r.out.SendTo(p.id, marshal(clampMsg{
-		T: "clamp", X: round2(p.mot.pos.X), Y: round2(p.mot.pos.Y), Theta: round4(p.mot.theta),
-	}))
+	m := clampMsg{T: "clamp", X: round2(p.mot.pos.X), Y: round2(p.mot.pos.Y), Theta: round4(p.mot.theta)}
+	if from.ok {
+		seq := from.seq // a copy: only a message that is sent allocates
+		m.Seq = &seq
+	}
+	r.out.SendTo(p.id, marshal(m))
 }
 
 // boundHint limits the client's velocity hint to the sender's top speed. It
@@ -774,7 +787,9 @@ func (r *room) keepInArena(now time.Time) {
 		if p.bot || (p.mot.hasPrev && now.Sub(p.mot.ts) < r.cfg.DtMax) || p.mot.pos.norm() <= radius {
 			continue
 		}
-		r.move(now, p, p.mot.pos, vec{}, time.Time{})
+		// No packet brought this position: it is the one the last accepted
+		// packet left, moved in.
+		r.move(now, p, p.mot.pos, vec{}, time.Time{}, packetRef{seq: p.seq, ok: p.hasSeq})
 		if !r.active() {
 			return // the correction ended the half with a capture
 		}
