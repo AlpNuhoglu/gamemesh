@@ -387,6 +387,20 @@ describe("rename", () => {
     });
   });
 
+  test("the account goes between the rename and its renewal: a new guest under its own name, and the result says so", async () => {
+    // The rename is answered 200 and the renewal after it 401: the table's
+    // last row. The editor must not be told the name was saved.
+    const s = account({ login: [401] });
+    const kv = kvWith(stored(NOW + 3600_000));
+    const idn = new Identity(new Api(s.fetch), kv);
+    await idn.ensure(NOW);
+    expect(await idn.rename("Trinity")).toBe("gone");
+    expect(said(s.calls)).toEqual(["PUT /api/v1/players/me", "POST /api/v1/auth/login", "POST /api/v1/auth/guest"]);
+    expect(JSON.parse(kv.getItem(STORAGE_KEY)!)).toEqual({
+      playerId: "p-1", username: "Guest1", token: "guest-token-1", expiresAt: iso(NOW + 2 * 3600_000), secret: "secret-1",
+    });
+  });
+
   test("renamed but not renewed: the new name is kept and shown, and the token is renewed at the next chance, also after a reload", async () => {
     const s = account({ login: ["net"] });
     const kv = kvWith(stored(NOW + 3600_000));

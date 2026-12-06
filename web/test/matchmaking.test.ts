@@ -182,6 +182,24 @@ describe("hold", () => {
     expect(h.now()).toBe("left");
   });
 
+  test("a queue call that failed just before the hold is not sent again while held", async () => {
+    // The ticket is being queued again, the call fails, and its retry is
+    // waiting when the editor opens.
+    mm.stop();
+    mm.start();
+    await settle();
+    await server.answer(POST, "net");
+    expect(timers.timeouts()).toEqual([1000]);
+    const h = outcome(mm.hold());
+    await settle();
+    await server.answer(DELETE, 200);
+    expect(h.now()).toBe("left");
+    timers.fireTimeouts();
+    await settle();
+    expect(server.pending()).toEqual([]);
+    expect(mm.state).toBe("held");
+  });
+
   test("the DELETE waits for a queue call still in flight", async () => {
     // A ticket being queued: the watchdog found it gone.
     mm.stop();

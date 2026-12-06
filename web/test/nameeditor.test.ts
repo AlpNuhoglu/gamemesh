@@ -151,6 +151,21 @@ describe("saving", () => {
     expect(host.renames).toEqual(["Trinity"]);
   });
 
+  test("saving again while the first save is under way sends nothing more", async () => {
+    ed.start();
+    ed.type("Trinity");
+    void ed.save();
+    await settle();
+    void ed.save(); // waiting for the hold
+    await settle();
+    await host.held("left");
+    expect(host.renames).toEqual(["Trinity"]);
+    void ed.save(); // the name is with the server
+    await settle();
+    expect(host.renames).toEqual(["Trinity"]);
+    expect(ed.phase).toBe("sending");
+  });
+
   test("saved: the editor closes, the search goes on, the game takes its inputs back", async () => {
     ed.start();
     await saveAs("Trinity");
