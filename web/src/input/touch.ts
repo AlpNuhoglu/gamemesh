@@ -2,6 +2,10 @@
 // finger first touches; the finger's offset from there is direction and
 // throttle, 100 % at the stick's radius. No fixed button; one thumb, any
 // orientation.
+//
+// Every touch outside a button is the stick's, and taking it stops the
+// browser from focusing what was touched; while a text field is open (the
+// name editor) setEnabled(false) leaves the touches to the page.
 
 import type { Input } from "./input";
 import { unit } from "./input";
@@ -12,6 +16,7 @@ export class TouchInput {
   private oy = 0;
   private x = 0;
   private y = 0;
+  private enabled = true;
   version = 0;
   private readonly base: HTMLDivElement;
   private readonly knob: HTMLDivElement;
@@ -28,7 +33,7 @@ export class TouchInput {
     this.hide();
 
     target.addEventListener("pointerdown", (e) => {
-      if (e.pointerType !== "touch" || this.id !== null) return;
+      if (!this.enabled || e.pointerType !== "touch" || this.id !== null) return;
       // A button (play again) takes its own touches.
       if (e.target instanceof Element && e.target.closest("button") !== null) return;
       e.preventDefault();
@@ -54,6 +59,16 @@ export class TouchInput {
     };
     target.addEventListener("pointerup", end);
     target.addEventListener("pointercancel", end);
+  }
+
+  /** setEnabled leaves the touches to the page (false) or takes them again (true). */
+  setEnabled(on: boolean): void {
+    this.enabled = on;
+    if (!on && this.id !== null) {
+      this.id = null;
+      this.version++;
+      this.hide();
+    }
   }
 
   /** read: the stick's input while a finger is down, else null. */

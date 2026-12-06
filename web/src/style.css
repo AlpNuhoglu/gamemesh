@@ -88,8 +88,22 @@ canvas { display: block; }
 .screen[data-role="HUNTER"] .big { color: var(--hunter); }
 .screen[data-role="RUNNER"] .big { color: var(--runner); }
 .screen .sub { color: var(--muted); font-size: var(--fs-s); margin: 8px 0 0; }
-.screen .me-line { color: var(--muted); font-size: var(--fs-s); margin: 12px 0 0; overflow-wrap: anywhere; }
+/* The name line, and the field it turns into. Quiet: it is there for
+   whoever looks for it, and the way into a match does not pass it. */
+.screen .name-line { margin: 12px 0 0; }
+.screen .me-line { color: var(--muted); font-size: var(--fs-s); margin: 0; overflow-wrap: anywhere; }
 .screen .me-name { color: var(--fg); font-weight: 700; }
+.screen .name-line button { font: inherit; font-size: var(--fs-s); font-weight: 600; margin: 0; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.screen .name-line button:disabled { opacity: 0.55; cursor: default; }
+.screen .name-edit { background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; margin-left: 2px; }
+.screen .name-form { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin: 0; }
+/* 16 px at least: iOS zooms into a focused field with smaller text. */
+.screen .name-field { font: inherit; font-size: 16px; font-weight: 700; width: 11em; max-width: 100%; box-sizing: border-box; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+.screen .name-field:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.screen .name-save { background: var(--accent); color: var(--accent-ink); }
+.screen .name-cancel { background: transparent; color: var(--muted); }
+.screen .name-error { color: var(--warn); font-size: var(--fs-s); margin: 8px 0 0; }
+.screen button:disabled:hover { filter: none; }
 .screen button { font: inherit; font-size: var(--fs-l); padding: 12px 32px; margin-top: 6px; border-radius: 8px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 800; cursor: pointer; }
 .screen button:hover { filter: brightness(1.08); }
 .screen button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
