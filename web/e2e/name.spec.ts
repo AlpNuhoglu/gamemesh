@@ -169,8 +169,9 @@ test("a rename on the match-end screen does not start a match by itself", async 
   await expect(a.getByRole("button", { name: "Play again" })).toBeFocused();
   await shot(a, "name-04-end");
 
-  // Why the room is left first: the server refuses a join of a finished
-  // room, and the client would read the refusal as a room to give up on.
+  // Why the room is left when the match ends: the server refuses a join of
+  // a finished room, and the client would read the refusal as a room to
+  // give up on.
   const answer = await joinFinished(a, (await stored(a)).token, room!);
   expect(answer).toEqual({ type: "JoinRejected", room });
 });
