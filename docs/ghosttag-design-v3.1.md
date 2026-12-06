@@ -1515,6 +1515,23 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   token'la oynadığı ilk puanlı maça kadar eski adı gösterir. Kendi
   istemcimiz ad değişince token'ını yenilediği için bu, aynı hesabı iki
   sekmede ya da başka bir istemciyle kullanan oyuncunun durumudur.
+- **Yenilemesini adla yapan eski bir sekme, başka yerde yapılan ad
+  değişikliğinden sonra hesabı kaybeder.** Yenilemenin oyuncu kimliğine
+  taşınmasından (2026-12-06) önce açılmış ve hâlâ açık duran bir sekme
+  token'ını saklanan kullanıcı adıyla yeniler. Oyuncu adını başka bir
+  sekmede ya da başka bir cihazda değiştirirse, o sekmenin bir sonraki
+  yenilemesi hesabın artık taşımadığı adla yapılır ve `401` alır; eski
+  istemci bunu silinmiş hesap sanar (bölüm 3.6, tablonun yenileme `401`
+  satırı), saklanan kimliği atar ve yeni bir misafir açar. Depo profil
+  içinde ortak olduğu için aynı profilin öteki sekmeleri de bir sonraki
+  açılışta o yeni misafiri bulur; hesap sırrıyla birlikte kaybolur. Yeni
+  istemcinin bunu önlemek için yapabileceği bir şey yoktur: hatalı yol o
+  sekmede çalışan eski koddadır. Sekme yeniden yüklenince durum biter.
+- **Tablo oyuncunun kendi satırını adla işaretler.** Satırda oyuncu
+  kimliği yoktur (bölüm 4), istemci kendi satırını adının eşitliğinden
+  tanır. Ad değişince işaret, sunucu satırı yeni adla güncelleyene kadar
+  (`PlayerUpdated` tüketilene ya da bir sonraki puanlı maç yazılana kadar)
+  kaybolur; satır o arada eski adla durur.
 - **Ad değiştirme sınırı hesaba bağlıdır, kişiye değil.** Yeni bir misafir
   hesabı yeni bir hak demektir; onu sınırlayan, IP başına saatlik hesap açma
   sınırıdır (`GUEST_CREATE_PER_HOUR`).
