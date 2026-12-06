@@ -97,6 +97,12 @@ export interface Clamp {
   x: number;
   y: number;
   theta: number;
+  /**
+   * The pos packet after which the server holds this position; absent when
+   * the correction came with no packet, and from a server that does not
+   * send it.
+   */
+  seq?: number;
 }
 
 export interface HalfEnd {
@@ -209,7 +215,8 @@ export function parseGame(d: unknown): GameMsg | null {
       const y = num(d, "y");
       const theta = num(d, "theta");
       if (x === undefined || y === undefined || theta === undefined) return null;
-      return { t: "clamp", x, y, theta };
+      const seq = num(d, "seq");
+      return seq === undefined ? { t: "clamp", x, y, theta } : { t: "clamp", x, y, theta, seq };
     }
     case "snap": {
       const state = str(d, "state") as RoomState | undefined;
