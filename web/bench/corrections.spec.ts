@@ -219,6 +219,8 @@ interface RoleSummary {
   movedMax: number | null;
   /** Packets that report a move against the direction of the one before. */
   backwardPackets: number;
+  /** The length of the path the role's own packets report, in units. */
+  pathUnits: number;
   /** The opponent's packets as this role's page received them, ms apart. */
   gapP50: number | null;
   gapP99: number | null;
@@ -227,7 +229,7 @@ interface RoleSummary {
 }
 
 function summarise(recs: Recording[]): Record<string, RoleSummary> {
-  const acc: Record<string, { seconds: number; clamps: number; withSeq: number; moved: number[]; backward: number; gaps: number[] }> = {};
+  const acc: Record<string, { seconds: number; clamps: number; withSeq: number; moved: number[]; backward: number; path: number; gaps: number[] }> = {};
   for (const r of recs) {
     const rx = r.rx.map(([t, raw]) => [t, data(raw)] as const);
     const tx = r.tx.map(([t, raw]) => [t, data(raw)] as const);
@@ -244,13 +246,14 @@ function summarise(recs: Recording[]): Record<string, RoleSummary> {
       const to = Math.min(t0 + WINDOW_MS[1], end);
       if (to <= from) continue;
       const inWin = (t: number) => t >= from && t <= to;
-      const a = (acc[role] ??= { seconds: 0, clamps: 0, withSeq: 0, moved: [], backward: 0, gaps: [] });
+      const a = (acc[role] ??= { seconds: 0, clamps: 0, withSeq: 0, moved: [], backward: 0, path: 0, gaps: [] });
       a.seconds += (to - from) / 1000;
       const clamps = rx.filter(([t, m]) => m.t === "clamp" && inWin(t));
       a.clamps += clamps.length;
       a.withSeq += clamps.filter(([, m]) => m.seq !== undefined).length;
       a.moved.push(...r.corrected.filter((c) => inWin(c.t)).map((c) => c.moved));
       const pos = tx.filter(([t, m]) => m.t === "pos" && inWin(t)).map(([, m]) => m);
+      for (let k = 1; k < pos.length; k++) a.path += Math.hypot(pos[k]!.x! - pos[k - 1]!.x!, pos[k]!.y! - pos[k - 1]!.y!);
       for (let k = 2; k < pos.length; k++) {
         const d1 = { x: pos[k - 1]!.x! - pos[k - 2]!.x!, y: pos[k - 1]!.y! - pos[k - 2]!.y! };
         const d2 = { x: pos[k]!.x! - pos[k - 1]!.x!, y: pos[k]!.y! - pos[k - 1]!.y! };
@@ -273,6 +276,7 @@ function summarise(recs: Recording[]): Record<string, RoleSummary> {
       movedP95: pct(a.moved, 0.95),
       movedMax: pct(a.moved, 1),
       backwardPackets: a.backward,
+      pathUnits: Math.round(a.path),
       gapP50: pct(a.gaps, 0.5),
       gapP99: pct(a.gaps, 0.99),
       gapMax: pct(a.gaps, 1),
@@ -298,10 +302,15 @@ test("corrections of the runner's own character, by network", async ({ browser }
     rows.push({ network: label, oneWayMs: net.delayMs, jitterMs: net.jitterMs, frameMs: recs.map((r) => Math.round(r.frameMs * 100) / 100), rttMs: recs.map((r) => r.rtt), roles });
     const run = roles["RUNNER"];
     console.log(
-      `${label.padEnd(24)} rtt ${recs.map((r) => r.rtt ?? "-").join("/")} ms | runner: ${run?.clamps ?? 0} clamps (${run?.clampsPerMin ?? 0}/min, ${run?.clampsWithSeq ?? 0} with seq), moved p50 ${run?.movedP50} p95 ${run?.movedP95} max ${run?.movedMax}, backward ${run?.backwardPackets} | hunter: ${roles["HUNTER"]?.clamps ?? 0} clamps`,
+      `${label.padEnd(24)} rtt ${recs.map((r) => r.rtt ?? "-").join("/")} ms | runner: ${run?.clamps ?? 0} clamps (${run?.clampsPerMin ?? 0}/min, ${run?.clampsWithSeq ?? 0} with seq), moved p50 ${run?.movedP50} p95 ${run?.movedP95} max ${run?.movedMax}, backward ${run?.backwardPackets}, ran ${run?.pathUnits} units in ${run?.seconds} s | hunter: ${roles["HUNTER"]?.clamps ?? 0} clamps`,
     );
   }
   mkdirSync("bench-out", { recursive: true });
   writeFileSync("bench-out/corrections.json", JSON.stringify({ baseURL, legMs: LEG_MS, windowMs: WINDOW_MS, rows }, null, 2));
-  for (const r of rows) expect(r.roles["RUNNER"]?.seconds ?? 0, `${r.network}: no runner time was recorded`).toBeGreaterThan(20);
+  for (const r of rows) {
+    const run = r.roles["RUNNER"];
+    expect(run?.seconds ?? 0, `${r.network}: no runner time was recorded`).toBeGreaterThan(20);
+    // A runner that is not corrected because it is not moving is not a result.
+    expect((run?.pathUnits ?? 0) / (run?.seconds ?? 1), `${r.network}: the runner hardly moved`).toBeGreaterThan(200);
+  }
 });
