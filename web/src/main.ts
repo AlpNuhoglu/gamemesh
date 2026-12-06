@@ -178,6 +178,9 @@ function onGameEvent(g: Game, ev: GameEvent, before: string | null, now: number)
     case "half_end":
       halfEnds(g, now);
       break;
+    case "clamp":
+      if (overlay !== null) push(overlay.probe.corrected, { t: wall(), moved: g.pred.lastCorrection });
+      break;
   }
 }
 
