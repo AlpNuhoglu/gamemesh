@@ -823,6 +823,42 @@ was three times too optimistic about the replay at 90 ms; the decision it
 led to is in the design document, section 18, and the browser measurement
 comes with the change.
 
+### After the turn allowance and the linear turn cost, measured 2026-12-06
+
+The rule changed as the simulation above suggested (design document,
+sections 1.2 and 18): the runner's turn has an allowance of 0.25 rad that
+fills with time, and every radian turned costs 1.49 units of distance
+however the turn is cut into packets. Measured with the bench of the
+repository (`npm run corrections`, below), the same build of the bench
+against the stack before and after the change; the runner's own character:
+
+| Network, each player | | Corrections a minute | Moved p50 | p95 | max | Backward packets |
+|---|---|---|---|---|---|---|
+| none | before | 122 | 0.33 | 2.22 | 3.79 | 0 |
+| | after | 0 | | | | 0 |
+| 44 ms | before | 132 | 1.21 | 4.43 | 15.53 | 0 |
+| | after | 0 | | | | 0 |
+| 44 ms, ± 5 ms each way | before | 131 | 1.16 | 4.44 | 7.00 | 0 |
+| | after | 0 | | | | 0 |
+| 90 ms | before | 137 | 2.21 | 7.34 | 26.39 | 2 |
+| | after | 0 | | | | 0 |
+
+- **The runner was not corrected once,** in any of the four settings, in two
+  full runs of the bench after the change. In each it ran about 13 770 units
+  in its 54 seconds, 255 a second: it was running and turning, with the
+  same keys as before.
+- **The hunter** was not corrected before or after. The gaps between the
+  opponent's packets did not change (p50 40 ms, p99 49 to 58 ms).
+- **The server's own counter is not zero.** Over the eight whole matches of
+  the two runs it clipped 56 of the 35 926 position packets it processed
+  (0.16 %). The bench counts the seconds 1 to 28 of each half; where in a
+  match those clips fall was not traced.
+- **The simulation said none, and this time the browser agrees.** It had
+  been three times too optimistic about the replay at 90 ms.
+
+Not measured: real players, a real distance, loss, the mouse and touch
+controls (the bench holds keys).
+
 ### In production, the same day
 
 The match that prompted this was played on 2026-12-05 between 12:07:32 and
