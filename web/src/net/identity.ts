@@ -10,16 +10,21 @@
 //   a REST call answered 401              renew, repeat the call once
 //   the WebSocket closed with 1008        renew (socket.ts reconnects and rejoins)
 //   the renewal itself answered 401       drop the stored identity, new guest
+//   the player changed their name         store it, renew (the caller reopens)
 //
 // The renewal names the account by its player id, never by its name: a name
 // can change (section 16), and a login under a name the account no longer
 // has is a 401, which reads exactly like the last row and would cost the
 // player the account. The stored username is only what is shown.
 //
+// A rename never opens a new guest for the name it was given: it does not go
+// through authed. Only the last row of the table can make a new guest, and
+// then the name typed for the old account is not given to the new one.
+//
 // The player never sees any of it. The token and the secret are never
 // logged, and the secret only ever travels in a POST body.
 
-import { ApiError, type Api, type TokenAnswer } from "./api";
+import { ApiError, type Api, type PlayerRef, type TokenAnswer } from "./api";
 
 export interface StoredIdentity {
   playerId: string;
@@ -27,6 +32,39 @@ export interface StoredIdentity {
   token: string;
   expiresAt: string;
   secret: string;
+  /**
+   * The name was changed and the token still carries the old one: the
+   * renewal after the rename failed. Kept in the store, so that a reload
+   * renews before anything else; any renewal writes the identity without it.
+   */
+  nameStale?: true;
+}
+
+/**
+ * RenameResult is what a rename came to.
+ *
+ *   ok         the name is the account's, and the token carries it
+ *   ok-stale   the name is the account's, the token still the old one
+ *   invalid    400: not 3 to 16 letters and digits, blocked or reserved
+ *   taken      409
+ *   too-often  429: the hourly limit
+ *   failed     the network, a 503, anything else: nothing changed
+ *   gone       the account is gone; a new guest was made under its own name
+ */
+export type RenameResult = "ok" | "ok-stale" | "invalid" | "taken" | "too-often" | "failed" | "gone";
+
+function refusal(e: unknown): RenameResult {
+  if (!(e instanceof ApiError)) return "failed";
+  switch (e.status) {
+    case 400:
+      return "invalid";
+    case 409:
+      return "taken";
+    case 429:
+      return "too-often";
+    default:
+      return "failed";
+  }
 }
 
 /** KV is the part of localStorage identity uses. */
@@ -47,7 +85,15 @@ function parseStored(raw: string | null): StoredIdentity | null {
     const v = JSON.parse(raw) as Record<string, unknown>;
     const keys = ["playerId", "username", "token", "expiresAt", "secret"] as const;
     for (const k of keys) if (typeof v[k] !== "string" || v[k] === "") return null;
-    return v as unknown as StoredIdentity;
+    const id: StoredIdentity = {
+      playerId: v["playerId"] as string,
+      username: v["username"] as string,
+      token: v["token"] as string,
+      expiresAt: v["expiresAt"] as string,
+      secret: v["secret"] as string,
+    };
+    if (v["nameStale"] === true) id.nameStale = true;
+    return id;
   } catch {
     return null;
   }
@@ -78,12 +124,30 @@ export class Identity {
   async ensure(now: number): Promise<StoredIdentity> {
     if (this.cur === null) this.cur = parseStored(this.store.getItem(STORAGE_KEY));
     if (this.cur === null) return this.createGuest();
-    if (this.dueForRenewal(now)) return this.renew();
-    return this.cur;
+    if (!this.dueForRenewal(now)) return this.cur;
+    const cur = this.cur;
+    try {
+      return await this.renew();
+    } catch (e) {
+      // Due only because the name changed: the token still works and
+      // carries the old name until a renewal gets through. Playing under
+      // the old name beats not playing.
+      if (this.cur === cur && cur.nameStale === true && !this.expiring(now)) return cur;
+      throw e;
+    }
   }
 
-  /** dueForRenewal: under EARLY_RENEWAL_MS left on the token at now. */
+  /**
+   * dueForRenewal: under EARLY_RENEWAL_MS left on the token at now, or the
+   * token carries a name the account no longer has.
+   */
   dueForRenewal(now: number): boolean {
+    if (this.cur === null) return false;
+    return this.cur.nameStale === true || this.expiring(now);
+  }
+
+  /** expiring: under EARLY_RENEWAL_MS left on the token at now. */
+  private expiring(now: number): boolean {
     if (this.cur === null) return false;
     const exp = Date.parse(this.cur.expiresAt);
     return !Number.isFinite(exp) || exp - now < EARLY_RENEWAL_MS;
@@ -143,6 +207,56 @@ export class Identity {
     return call(fresh.token);
   }
 
+  /**
+   * rename gives the account the name, stores the name the server answers
+   * with, and renews the token by id so that it carries the new name (the
+   * caller then reopens the WebSocket). A 401 on the rename renews and
+   * repeats it once; if that renewal finds the account gone, the table's
+   * last row has made a new guest, and the name is not given to it.
+   */
+  async rename(name: string): Promise<RenameResult> {
+    const before = this.cur;
+    if (before === null) return "failed";
+    let answer: PlayerRef;
+    try {
+      answer = await this.api.rename(before.token, name);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 401) return refusal(e);
+      let fresh: StoredIdentity;
+      try {
+        fresh = await this.renew();
+      } catch {
+        return this.cur?.playerId === before.playerId ? "failed" : "gone";
+      }
+      if (fresh.playerId !== before.playerId) return "gone";
+      try {
+        answer = await this.api.rename(fresh.token, name);
+      } catch (e2) {
+        return refusal(e2);
+      }
+    }
+    const cur = this.cur;
+    if (cur === null || cur.playerId !== answer.id) return "gone";
+    // The name is the account's from here on, whatever the renewal does.
+    this.write({ ...cur, username: answer.username, nameStale: true });
+    try {
+      const fresh = await this.renewAfter();
+      return fresh.playerId === before.playerId ? "ok" : "gone";
+    } catch {
+      return this.cur?.playerId === before.playerId ? "ok-stale" : "gone";
+    }
+  }
+
+  /**
+   * renewAfter is a renewal that starts now. One already in flight began
+   * before the rename was answered, and the token it brings may carry the
+   * old name: it is waited out, not shared.
+   */
+  private async renewAfter(): Promise<StoredIdentity> {
+    while (this.renewing !== null) await this.renewing.catch(() => undefined);
+    return this.renew();
+  }
+
   private createGuest(): Promise<StoredIdentity> {
     if (this.creating !== null) return this.creating;
     this.creating = (async () => {
@@ -157,13 +271,16 @@ export class Identity {
   }
 
   private save(a: TokenAnswer, secret: string): StoredIdentity {
-    const id: StoredIdentity = {
+    return this.write({
       playerId: a.player.id,
       username: a.player.username,
       token: a.token,
       expiresAt: a.expires_at,
       secret,
-    };
+    });
+  }
+
+  private write(id: StoredIdentity): StoredIdentity {
     this.cur = id;
     try {
       this.store.setItem(STORAGE_KEY, JSON.stringify(id));

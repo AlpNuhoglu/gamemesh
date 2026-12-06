@@ -1,4 +1,45 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+
+/** KEY is where the page keeps its identity (src/net/identity.ts). */
+export const KEY = "ghosttag.identity";
+
+export interface Stored {
+  playerId: string;
+  username: string;
+  token: string;
+  expiresAt: string;
+  secret: string;
+}
+
+/** stored waits for the page's identity and reads it. */
+export async function stored(page: Page): Promise<Stored> {
+  const h = await page.waitForFunction((k) => window.localStorage.getItem(k), KEY, { timeout: 30_000 });
+  return JSON.parse((await h.jsonValue()) as string) as Stored;
+}
+
+/**
+ * leaveQueue closes the page and takes its guest out of the queue. The page
+ * queues the moment it loads, and a ticket left behind is paired with the
+ * first player of the next test, who then waits for someone who is gone.
+ */
+export async function leaveQueue(page: Page, request: APIRequestContext): Promise<void> {
+  const raw = await page.evaluate((k) => window.localStorage.getItem(k), KEY).catch(() => null);
+  await page.close();
+  if (raw === null) return;
+  const res = await request.delete("/api/v1/queue", {
+    headers: { Authorization: `Bearer ${(JSON.parse(raw) as Stored).token}` },
+  });
+  expect([200, 404]).toContain(res.status()); // 404: it was in a room already, not queued
+}
+
+/**
+ * freshName is a name no other run has taken: letters and digits, 3 to 16,
+ * starting with prefix and filled up with fill to length.
+ */
+export function freshName(prefix: string, length = 3, fill = "0"): string {
+  const unique = `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+  return `${prefix}${unique}`.slice(0, 16).padEnd(Math.min(16, length), fill);
+}
 
 // Screenshots go to e2e-shots/ (ignored by git; Playwright empties
 // test-results/ at every run).

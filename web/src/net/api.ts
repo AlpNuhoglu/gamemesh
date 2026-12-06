@@ -1,5 +1,6 @@
 // The REST calls the client makes (docs/api.md): a guest account, its
-// renewal through login, the Ghost Tag queue, and the Ghost Tag board.
+// renewal through login, its name, the Ghost Tag queue, and the Ghost Tag
+// board.
 //
 // Every call goes to the page's own origin: in production the gateway serves
 // the page, in development Vite proxies /api to it. fetch is a parameter so
@@ -100,6 +101,35 @@ export class Api {
     const v = await this.call("POST", "/api/v1/auth/login", { body: { identifier, password } });
     if (!isTokenAnswer(v)) throw new ApiError(500, "login: unexpected answer");
     return v;
+  }
+
+  /**
+   * rename changes the player's name: PUT /api/v1/players/me with the name
+   * alone. The answer is the profile as it is now, whose name is the one to
+   * show. 400 (shape, blocked, reserved), 409 (taken), 429 (too often) and
+   * 503 come back as ApiError.
+   */
+  async rename(token: string, username: string): Promise<PlayerRef> {
+    const v = (await this.call("PUT", "/api/v1/players/me", { token, body: { username } })) as Record<string, unknown> | null;
+    if (v === null || typeof v["id"] !== "string" || typeof v["username"] !== "string") {
+      throw new ApiError(500, "rename: unexpected answer");
+    }
+    return { id: v["id"], username: v["username"] };
+  }
+
+  /**
+   * leaveQueue takes the player out of the queue: true if a ticket was
+   * removed, false if there was none (404, "not queued"). A ticket that is
+   * gone may have been matched a moment ago.
+   */
+  async leaveQueue(token: string): Promise<boolean> {
+    try {
+      await this.call("DELETE", "/api/v1/queue", { token });
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return false;
+      throw e;
+    }
   }
 
   /** queue puts the player in the Ghost Tag queue. */

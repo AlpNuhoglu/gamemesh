@@ -6,8 +6,13 @@
 // the hunter, a circle for the runner), as on the arena and in the top
 // strip. A screen that appears slides in once; called again every frame
 // with the same content, it changes nothing.
+//
+// The searching and match-end screens say whose name the player plays
+// under (section 3.7): "Playing as SwiftFox4821", with the control that
+// changes it (nameline.ts).
 
 import type { Role } from "../net/protocol";
+import { NameLine, type NameLineView } from "./nameline";
 
 export type ScreenName = "looking" | "countdown" | "swap" | "grace" | "end" | "none";
 
@@ -19,6 +24,9 @@ export class Screens {
   private readonly line: HTMLParagraphElement;
   private readonly big: HTMLDivElement;
   private readonly sub: HTMLParagraphElement;
+  /** The name line; its callbacks are the page's. */
+  readonly names = new NameLine();
+  private hasName = false;
   private readonly button: HTMLButtonElement;
   private titleKey = "";
   current: ScreenName = "none";
@@ -42,7 +50,7 @@ export class Screens {
     this.button.type = "button";
     this.button.textContent = "Play again";
     this.button.addEventListener("click", () => this.onPlayAgain());
-    this.box.append(this.kicker, this.title, this.reason, this.line, this.big, this.sub, this.button);
+    this.box.append(this.kicker, this.title, this.reason, this.line, this.big, this.sub, this.names.el, this.button);
     root.append(this.box);
     this.hide();
   }
@@ -62,6 +70,27 @@ export class Screens {
     setText(this.big, s.big ?? "");
     setText(this.sub, s.sub ?? "");
     this.button.hidden = s.button !== true;
+    this.showNames();
+  }
+
+  /** nameLine draws the name line, on the screens that have it. */
+  nameLine(v: NameLineView): void {
+    this.names.render(v);
+    this.hasName = v.name !== "";
+    this.showNames();
+  }
+
+  /** lockPlayAgain: while the name editor is open, "Play again" waits. */
+  lockPlayAgain(locked: boolean): void {
+    this.button.disabled = locked;
+  }
+
+  focusPlayAgain(): void {
+    if (this.current === "end" && !this.button.disabled) this.button.focus();
+  }
+
+  private showNames(): void {
+    this.names.el.hidden = !(this.current === "looking" || this.current === "end") || !this.hasName;
   }
 
   /** setTitle writes title, followed by the role (coloured, with its mark) if any. */

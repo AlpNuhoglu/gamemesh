@@ -1,4 +1,9 @@
 // Desktop alternative: WASD and the arrow keys, at full throttle.
+//
+// The keys are taken for the whole window, so while a text field is open
+// (the name editor) the game lets go of the keyboard: setEnabled(false)
+// stops taking the keys, letters reach the field, and the character does
+// not react to typing.
 
 import type { Input } from "./input";
 import { unit } from "./input";
@@ -12,11 +17,12 @@ const KEYS: Record<string, [number, number]> = {
 
 export class KeyboardInput {
   private down = new Set<string>();
+  private enabled = true;
   version = 0;
 
   constructor(target: Window) {
     target.addEventListener("keydown", (e) => {
-      if (!(e.code in KEYS)) return;
+      if (!this.enabled || !(e.code in KEYS)) return;
       e.preventDefault();
       if (!this.down.has(e.code)) this.version++;
       this.down.add(e.code);
@@ -28,6 +34,15 @@ export class KeyboardInput {
       if (this.down.size > 0) this.version++;
       this.down.clear();
     });
+  }
+
+  /** setEnabled lets go of the keyboard (false) or takes it again (true). */
+  setEnabled(on: boolean): void {
+    this.enabled = on;
+    if (!on && this.down.size > 0) {
+      this.version++;
+      this.down.clear();
+    }
   }
 
   /** read: the input while a key is held, else null. */
