@@ -10,8 +10,8 @@ import (
 )
 
 // The runner's turn limit with no floor on the time step (section 1.2,
-// step 1), the micro-movement rule, and two measured prices of having no
-// turn credit.
+// step 1), its allowance and the cost of a turn (steps 2 and 3), and the
+// micro-movement rule.
 
 // turnAtMax sends a runner rate packets in one second from an established
 // motion, each asking for a point far off at a right angle to its heading,
@@ -113,8 +113,9 @@ func TestRepeatedMicroMovementsAreNotClamps(t *testing.T) {
 	assert.Len(t, h.out.ofType("clamp"), told)
 }
 
-// TestMeasureBunchedTurn measures, without changing anything, the price of
-// having no turn credit (section 11). A client runner turns at the maximum
+// TestMeasureBunchedTurn measures what a bunch of packets costs a runner
+// whose turn allowance is empty (section 11): the allowance covers a tick
+// and a half of turn, and a longer bunch still ends like this. A client runner turns at the maximum
 // rate at 25 Hz: each position is one step of V_izin·0.04 along a heading
 // ω_max·0.04 further round. Its packets 1-3 arrive as an 80 ms gap and then
 // three 1 ms apart, then packets 4-6 arrive on time. The values asserted are
@@ -122,7 +123,7 @@ func TestRepeatedMicroMovementsAreNotClamps(t *testing.T) {
 func TestMeasureBunchedTurn(t *testing.T) {
 	c := DefaultConfig()
 	turn := c.OmegaMax * 0.04
-	step := c.VRunner * (1 - c.Alpha*turn/math.Pi) * 0.04
+	step := c.VRunner*0.04 - turnCost(&c)*turn
 	client := []vec{{}}
 	heading := 0.0
 	for k := 1; k <= 6; k++ {
@@ -150,18 +151,162 @@ func TestMeasureBunchedTurn(t *testing.T) {
 	t.Logf("clipped packets: %d of 6; off by %.4f after the bunch, %.4f after three on-time packets", clips, off[2], off[5])
 }
 
-// TestMeasureTurnPenaltyByRate measures, without changing anything, how far
-// a runner turning at the maximum rate travels in one second at each
-// packet rate, with no slack to blur it. V_izin uses the turn of one step,
-// so the penalty depends on the rate: 260·(1 − α·ω_max/(π·rate)). A finding
-// for the owner; the values asserted are that formula, which the
-// measurement matches.
-func TestMeasureTurnPenaltyByRate(t *testing.T) {
+// TestRunnerDistanceWhileTurningIsRateIndependent: a runner turning at the
+// maximum rate travels the same distance in one second at every packet
+// rate, with no slack to blur it: V − k·ω_max, where k is the cost of a
+// radian (253.74 units). While the penalty was a factor on the speed of
+// one step it depended on the rate, 260·(1 − α·ω_max/(π·rate)): 244.36 at
+// 10 Hz, 253.74 at 25 Hz, 257.39 at 60 Hz, 258.70 at 120 Hz. A client that
+// drew at 60 Hz and sent at 25 Hz therefore moved further in a turn than
+// the server allowed its packets.
+func TestRunnerDistanceWhileTurningIsRateIndependent(t *testing.T) {
 	c := DefaultConfig()
+	want := c.VRunner - turnCost(&c)*c.OmegaMax
+	assert.InDelta(t, 253.74, want, 0.005)
 	for _, rate := range []int{10, 25, 60, 120} {
 		_, travelled := turnAtMax(t, &c, rate, 0)
-		want := c.VRunner * (1 - c.Alpha*c.OmegaMax/(math.Pi*float64(rate)))
 		t.Logf("runner turning at the maximum, %3d Hz: %.2f units in 1 s", rate, travelled)
 		assert.InDelta(t, want, travelled, 1e-9, "%d Hz", rate)
 	}
+}
+
+// TestTurnAllowanceBoundsEveryWindow: with the allowance full, the largest
+// turn in one second is ω_max + TurnSlackMax at every packet rate, and no
+// more: the allowance is spent once and refills only with turn budget that
+// goes unused, which a runner turning flat out never has.
+func TestTurnAllowanceBoundsEveryWindow(t *testing.T) {
+	c := DefaultConfig()
+	for _, rate := range []int{10, 25, 60, 120} {
+		m := motion{pos: vec{}, theta: 0, ts: t0, hasPrev: true, slack: c.SlackMax, turnSlack: c.TurnSlackMax}
+		turned := 0.0
+		for k := 1; k <= rate; k++ {
+			raw := m.pos.add(polar(1000, m.theta+math.Pi/2))
+			next, _, err := validateMove(&c, m, roleRunner, raw, t0.Add(time.Duration(k)*time.Second/time.Duration(rate)), noArena)
+			require.NoError(t, err)
+			turned += wrapPi(next.theta - m.theta)
+			m = next
+		}
+		assert.InDelta(t, c.OmegaMax+c.TurnSlackMax, turned, 1e-9, "%d Hz", rate)
+		assert.InDelta(t, 0, m.turnSlack, 1e-12, "%d Hz: nothing is left", rate)
+	}
+}
+
+// TestTurnAllowanceFillsWithTimeOnly: a runner going straight is left the
+// turn it did not use, up to the cap; packets that take no time add
+// nothing, however many there are; standing still fills it too.
+func TestTurnAllowanceFillsWithTimeOnly(t *testing.T) {
+	c := DefaultConfig()
+	m := motion{pos: vec{}, theta: 0, ts: t0, hasPrev: true}
+	step := func(d time.Duration, raw vec) {
+		t.Helper()
+		next, _, err := validateMove(&c, m, roleRunner, raw, m.ts.Add(d), noArena)
+		require.NoError(t, err)
+		m = next
+	}
+	step(ms(40), vec{5, 0})
+	assert.InDelta(t, c.OmegaMax*0.04, m.turnSlack, 1e-12, "one tick of unused turn")
+	step(ms(40), vec{10, 0})
+	assert.InDelta(t, c.TurnSlackMax, m.turnSlack, 1e-12, "capped")
+
+	m.turnSlack = 0
+	for k := 1; k <= 50; k++ {
+		step(0, vec{10 + float64(k)*0.01, 0})
+	}
+	assert.Equal(t, 0.0, m.turnSlack, "fifty packets in no time earn no turn")
+
+	step(ms(20), m.pos) // standing still
+	assert.InDelta(t, c.OmegaMax*0.02, m.turnSlack, 1e-12)
+	step(ms(200), m.pos)
+	assert.InDelta(t, c.TurnSlackMax, m.turnSlack, 1e-12, "capped while standing too")
+}
+
+// framesToPackets plays a client the way the browser does: it moves once
+// per frame with the validation's own rule and no slack or allowance of its
+// own, and reports its position every tick. The server validates each
+// report over the time since the last one. It returns how many reports were
+// clipped and the server's motion at the end. The runner runs flat out and
+// turns by a right angle every 600 ms.
+func framesToPackets(t *testing.T, c *Config, frame time.Duration, seconds int) (clipped int, server motion) {
+	t.Helper()
+	client := motion{pos: vec{}, theta: 0, ts: t0, hasPrev: true}
+	server = motion{pos: vec{}, theta: 0, ts: t0, hasPrev: true, slack: c.SlackMax, turnSlack: c.TurnSlackMax}
+	nextSend := t0.Add(c.Tick)
+	for now := t0.Add(frame); now.Before(t0.Add(time.Duration(seconds) * time.Second)); now = now.Add(frame) {
+		for !nextSend.After(now.Add(-frame)) {
+			m, clip, err := validateMove(c, server, roleRunner, client.pos, nextSend, noArena)
+			require.NoError(t, err)
+			if clip {
+				clipped++
+			}
+			server = m
+			nextSend = nextSend.Add(c.Tick)
+		}
+		dir := float64(now.Sub(t0)/(600*time.Millisecond)) * math.Pi / 2
+		raw := client.pos.add(polar(c.VRunner*frame.Seconds(), dir))
+		m, _, err := validateMove(c, motion{pos: client.pos, theta: client.theta, ts: client.ts, hasPrev: true}, roleRunner, raw, now, noArena)
+		require.NoError(t, err)
+		client = m
+	}
+	return clipped, server
+}
+
+// TestFramesAndPacketsAgree is what the allowance and the linear turn cost
+// are for (section 18): a client that turns frame by frame and reports
+// every 40 ms is not corrected, at any frame rate, and does not eat into
+// the slack. Before, a packet that carried three frames asked for more turn
+// than 40 ms allowed, and the turn penalty of a 40 ms packet was larger
+// than that of its frames added up, which drained the slack and then
+// clipped every turning packet.
+func TestFramesAndPacketsAgree(t *testing.T) {
+	c := DefaultConfig()
+	for _, hz := range []int{30, 60, 120, 144} {
+		frame := time.Second / time.Duration(hz)
+		clipped, server := framesToPackets(t, &c, frame, 20)
+		assert.Zero(t, clipped, "%d Hz: packets clipped", hz)
+		// A packet may carry one frame more than its 40 ms and borrow that
+		// frame's distance until the next one carries one fewer: the slack
+		// swings by a frame's worth and does not run down.
+		assert.Greater(t, server.slack, c.SlackMax-c.VRunner*frame.Seconds()-1e-6, "%d Hz: the slack is not being used up", hz)
+	}
+}
+
+// turnHard runs p along +x for two packets (the first packet of a half may
+// face anywhere) and then asks twice for a point at a right angle,
+// which turns it flat out. It ends 160 ms after start.
+func turnHard(h *harness, start time.Time, p *player) {
+	h.walk(start.Add(ms(40)), p, vec{400, 0}, 2)
+	h.walk(start.Add(ms(120)), p, vec{p.mot.pos.X, 400}, 2)
+}
+
+// TestTurnAllowanceIsFullAtSpawnAndAtTheSecondHalf: like the slack, the
+// allowance starts every half full, whatever was left of it.
+func TestTurnAllowanceIsFullAtSpawnAndAtTheSecondHalf(t *testing.T) {
+	h := twoPlayers(t)
+	start := h.started()
+	for _, p := range h.r.players {
+		assert.Equal(t, h.cfg.TurnSlackMax, p.mot.turnSlack, p.id)
+	}
+	runner := h.runner()
+	turnHard(h, start, runner)
+	require.Zero(t, runner.mot.turnSlack, "a hard turn spends it")
+
+	h.r.tick(start.Add(h.cfg.THalf + h.cfg.TRoleSwap))
+	require.Equal(t, stateHalf2, h.r.state)
+	for _, p := range h.r.players {
+		assert.Equal(t, h.cfg.TurnSlackMax, p.mot.turnSlack, p.id)
+	}
+}
+
+// TestTurnAllowanceIsNotRefilledByADisconnect: dropping and coming back
+// gives no turn for free, as it gives no distance.
+func TestTurnAllowanceIsNotRefilledByADisconnect(t *testing.T) {
+	h := twoPlayers(t)
+	start := h.started()
+	runner := h.runner()
+	turnHard(h, start, runner)
+	require.Zero(t, runner.mot.turnSlack)
+
+	h.dropFor(runner.id, start.Add(ms(200)), 2*time.Second)
+	require.True(t, h.r.active())
+	assert.Zero(t, runner.mot.turnSlack)
 }

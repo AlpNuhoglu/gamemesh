@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import vectors from "../../internal/ghosttag/testdata/validate_vectors.json";
-import { validateMove, wrapPi, Predictor, type Step } from "../src/game/predict";
+import { turnCost, validateMove, wrapPi, Predictor, type Step } from "../src/game/predict";
 import { parseCfg, type Role } from "../src/net/protocol";
 
 // The golden vectors of the movement validation (section 3.5): the Go side
@@ -18,11 +18,14 @@ describe("golden vectors", () => {
 
   for (const c of vectors.cases) {
     test(c.name, () => {
-      const out = validateMove(cfg!, c.in.prev, c.in.raw, c.in.dt_ms, c.in.role as Role, c.in.r);
+      // The allowance's cap is the file's own: it is not in snap.cfg.
+      const prev = { ...c.in.prev, turnSlack: c.in.prev.turn_slack };
+      const out = validateMove(cfg!, prev, c.in.raw, c.in.dt_ms, c.in.role as Role, c.in.r, vectors.turn_slack_max);
       expect(Math.abs(out.pos.x - c.out.pos.x)).toBeLessThanOrEqual(TOL);
       expect(Math.abs(out.pos.y - c.out.pos.y)).toBeLessThanOrEqual(TOL);
       expect(Math.abs(out.theta - c.out.theta)).toBeLessThanOrEqual(TOL);
       expect(Math.abs(out.slack - c.out.slack)).toBeLessThanOrEqual(TOL);
+      expect(Math.abs(out.turnSlack - c.out.turn_slack)).toBeLessThanOrEqual(TOL);
       expect(out.clamped).toBe(c.out.clamped);
     });
   }
@@ -49,16 +52,29 @@ describe("Predictor", () => {
     expect(p.x).toBeCloseTo((2 * cfg!.v_hunter * 40) / 1000, 9);
   });
 
-  test("predicts with no slack: a turning runner gets only the penalised budget", () => {
+  test("predicts with no slack: a turning runner pays for the turn in distance", () => {
+    // A hard turn: the request is v * dt long, every radian turned costs
+    // turnCost units of it, and with no slack the step is what is left. The
+    // cost per radian is the same in a 40 ms step and in a 60 Hz frame.
+    expect(turnCost(cfg!)).toBeCloseTo((260 * 0.45 * 0.04) / Math.PI, 12);
+    for (const dtMs of [40, 1000 / 60]) {
+      const p = new Predictor();
+      p.reset(0, 0, 0);
+      p.step(cfg!, { dx: 0, dy: 1, throttle: 1 }, dtMs, "RUNNER", cfg!.r0);
+      const turn = (cfg!.omega_max * dtMs) / 1000;
+      expect(Math.hypot(p.x, p.y)).toBeCloseTo((cfg!.v_runner * dtMs) / 1000 - turnCost(cfg!) * turn, 9);
+      expect(p.theta).toBeCloseTo(turn, 9);
+    }
+  });
+
+  test("predicts with no turn allowance: a turn is never more than the time allows", () => {
+    // The server keeps unused turn for a later packet; the client does not
+    // count on it, however long it has been running straight.
     const p = new Predictor();
     p.reset(0, 0, 0);
-    // A hard turn: the request is v * dt long, the turn penalty lowers the
-    // budget below it, and with no slack the step is that budget exactly.
+    for (let i = 0; i < 10; i++) p.step(cfg!, { dx: 1, dy: 0, throttle: 1 }, 40, "RUNNER", cfg!.r0);
     p.step(cfg!, { dx: 0, dy: 1, throttle: 1 }, 40, "RUNNER", cfg!.r0);
-    const turn = cfg!.omega_max * 0.04;
-    const budget = cfg!.v_runner * (1 - (cfg!.alpha * turn) / Math.PI) * 0.04;
-    expect(Math.hypot(p.x, p.y)).toBeCloseTo(budget, 9);
-    expect(p.theta).toBeCloseTo(turn, 9);
+    expect(p.theta).toBeCloseTo(cfg!.omega_max * 0.04, 12);
   });
 
   test("a clamp moves the state at once and the drawing smoothly", () => {
