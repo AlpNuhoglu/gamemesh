@@ -1,4 +1,4 @@
-// The line "Playing as <name>" on the searching and match-end screens, and
+// The line "Playing as <name>" on the searching screen, and
 // the field it turns into (nameeditor.ts holds the state). Plain DOM, styled
 // by class only: the page's Content-Security-Policy allows no inline style.
 //
@@ -69,8 +69,8 @@ export class NameLine {
     this.cancel.textContent = "Cancel";
     this.cancel.addEventListener("click", () => this.onCancel());
     this.form.append(this.field, this.save, this.cancel);
-    // Enter in the field submits the form: it saves, and never reaches the
-    // "Play again" button. The form is never really submitted.
+    // Enter in the field submits the form: it saves. The form is never
+    // really submitted.
     this.form.addEventListener("submit", (e) => {
       e.preventDefault();
       this.onSave();

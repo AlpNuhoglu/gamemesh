@@ -3,11 +3,11 @@ import { freshName, leaveQueue, shot, stored, waitState, type Stored } from "./h
 
 // The player sees their name and may change it (section 3.7), against the
 // real server: the name survives a reload as the same player, the next
-// match carries it, a rename on the match-end screen starts nothing by
-// itself, and on a phone the field takes a touch and the line fits.
+// match carries it, the match-end screen has no name line, and on a phone
+// the field takes a touch and the line fits.
 //
-// The server allows three renames an hour per account; every test here
-// renames once, each with a guest of its own.
+// The server allows three renames an hour per account; a test here renames
+// once at most, each with a guest of its own.
 
 let pages: Page[] = [];
 
@@ -51,10 +51,6 @@ async function typeName(page: Page, name: string): Promise<void> {
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type(name);
   await expect(field).toHaveValue(name);
-}
-
-async function opens(page: Page): Promise<number> {
-  return Number((await page.locator("body").getAttribute("data-opens")) ?? "0");
 }
 
 test("a changed name is there after a reload, and the player is the same", async ({ page }) => {
@@ -114,86 +110,38 @@ test("in the match after a rename, snap carries the new name", async ({ page }) 
   await shot(page, "name-03-match");
 });
 
-test("a rename on the match-end screen does not start a match by itself", async ({ browser }) => {
+test("the match-end screen has no name line: the name stays in the top strip", async ({ browser }) => {
   // The quickest way to the end screen: two players are matched, one
   // leaves, and the other wins when the grace runs out.
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   pages.push(a, b);
-  const rec = frames(a);
   await Promise.all([a.goto("/play/"), b.goto("/play/")]);
+  const me = await stored(a);
+  // While looking, the line is there to see: what is checked below is the
+  // end screen, not a line that never shows.
+  await expect(a.locator(".screen .name-line")).toBeVisible();
+  await expect(a.locator(".screen .me-line")).toContainText(`Playing as ${me.username}`);
   await Promise.all([waitState(a, "COUNTDOWN_1", 30_000), waitState(b, "COUNTDOWN_1", 30_000)]);
-  const room = await a.locator("body").getAttribute("data-room");
-  expect(room).not.toBeNull();
-  expect(await b.locator("body").getAttribute("data-room")).toBe(room);
   await b.close();
   await waitState(a, "FINISHED", 30_000);
   await expect(a.locator('.screen[data-screen="end"]')).toBeVisible();
-
-  const before = await stored(a);
-  const opened = await opens(a);
-  const queued: string[] = [];
-  a.on("request", (r) => {
-    if (r.method() === "POST" && r.url().endsWith("/api/v1/queue")) queued.push(r.url());
-  });
-
-  // Enter on the name as it is closes the field in the same key press; the
-  // focus goes back to "Play again" only after it, or the same Enter would
-  // press it.
-  const field = a.getByRole("textbox", { name: "Your name" });
-  await a.getByRole("button", { name: "Change your name" }).click();
-  await expect(field).toBeFocused();
-  await a.keyboard.press("Enter");
-  await expect(field).toBeHidden();
   await expect(a.getByRole("button", { name: "Play again" })).toBeFocused();
-  await expect(a.locator('.screen[data-screen="end"]')).toBeVisible();
 
-  // Enter saves a new name: it must not reach "Play again" either.
-  const name = freshName("End");
-  await typeName(a, name);
-  await expect(a.getByRole("button", { name: "Play again" })).toBeDisabled();
-  await a.keyboard.press("Enter");
-  await renamedTo(a, name, before);
-
-  // The socket is reopened with the new token. Every join is sent before
-  // the page counts the connection as open, so once it has, a join of the
-  // finished room would already be on the wire.
-  await expect.poll(() => opens(a), { timeout: 30_000 }).toBeGreaterThan(opened);
-  const last = rec.sockets[rec.sockets.length - 1]!;
-  expect(last.ws.url()).toContain(encodeURIComponent((await stored(a)).token));
-  expect(last.sent.map((f) => JSON.parse(f) as { action: string }).filter((m) => m.action === "join")).toEqual([]);
-  expect(queued).toEqual([]);
-  await expect(a.locator('.screen[data-screen="end"]')).toBeVisible();
-  expect(await a.locator("body").getAttribute("data-room")).toBe(room);
-  await expect(a.locator(".screen .me-line")).toContainText(`Playing as ${name}`);
-  await expect(a.getByRole("button", { name: "Play again" })).toBeFocused();
+  await expect(a.locator(".screen .name-line")).toBeHidden();
+  await expect(a.getByRole("button", { name: "Change your name" })).toBeHidden();
+  // What the box shows (hidden text is not in innerText).
+  expect(await a.locator(".screen-box").innerText()).not.toContain("Playing as");
+  await expect(a.locator(".top .self")).toHaveText(me.username);
   await shot(a, "name-04-end");
 
-  // Why the room is left when the match ends: the server refuses a join of
-  // a finished room, and the client would read the refusal as a room to
-  // give up on.
-  const answer = await joinFinished(a, (await stored(a)).token, room!);
-  expect(answer).toEqual({ type: "JoinRejected", room });
+  // Looking again, the line and its control are back.
+  await a.getByRole("button", { name: "Play again" }).click();
+  await expect(a.locator('.screen[data-screen="looking"]')).toBeVisible();
+  await expect(a.locator(".screen .name-line")).toBeVisible();
+  await expect(a.locator(".screen .me-line")).toContainText(`Playing as ${me.username}`);
+  await expect(a.getByRole("button", { name: "Change your name" })).toBeVisible();
 });
-
-/** joinFinished joins room on a WebSocket of its own and returns the server's first answer. */
-async function joinFinished(page: Page, token: string, room: string): Promise<unknown> {
-  return page.evaluate(
-    ([token, room]) =>
-      new Promise((resolve, reject) => {
-        const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token)}`);
-        ws.onopen = () => ws.send(JSON.stringify({ action: "join", room }));
-        ws.onmessage = (e) => {
-          const m = JSON.parse(String(e.data)) as { type: string; room: string };
-          if (m.type === "Game") return;
-          resolve({ type: m.type, room: m.room });
-          ws.close();
-        };
-        ws.onerror = () => reject(new Error("socket error"));
-      }),
-    [token, room] as const,
-  );
-}
 
 test("on a phone: the field takes a touch, and the name line fits", async ({ browser }, testInfo) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

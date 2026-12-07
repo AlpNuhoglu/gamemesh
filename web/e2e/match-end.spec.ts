@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { leaveQueue, waitState } from "./helpers";
+import { leaveQueue, stored, waitState } from "./helpers";
 
 // The match-end screen stays until the player presses "Play again"
 // (section 3.7), against the real server: a connection that drops there and
@@ -89,8 +89,31 @@ test("a connection that drops on the match-end screen comes back without startin
   await expect.soft(a.locator('.screen[data-screen="end"]')).toBeVisible();
   expect(await a.locator("body").getAttribute("data-room")).toBe(room);
 
+  // Why the room is left when the match ends: the server refuses a join of
+  // a finished room, and the client reads a refusal as a room to give up on.
+  expect(await joinFinished(a, (await stored(a)).token, room!)).toEqual({ type: "JoinRejected", room });
+
   // "Play again" still starts the search, on the connection that came back.
   await a.getByRole("button", { name: "Play again" }).click();
   await expect.poll(() => queued.length, { timeout: 30_000 }).toBe(1);
   await expect(a.locator('.screen[data-screen="end"]')).toBeHidden();
 });
+
+/** joinFinished joins room on a WebSocket of its own and returns the server's first answer. */
+async function joinFinished(page: Page, token: string, room: string): Promise<unknown> {
+  return page.evaluate(
+    ([token, room]) =>
+      new Promise((resolve, reject) => {
+        const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+        ws.onopen = () => ws.send(JSON.stringify({ action: "join", room }));
+        ws.onmessage = (e) => {
+          const m = JSON.parse(String(e.data)) as { type: string; room: string };
+          if (m.type === "Game") return;
+          resolve({ type: m.type, room: m.room });
+          ws.close();
+        };
+        ws.onerror = () => reject(new Error("socket error"));
+      }),
+    [token, room] as const,
+  );
+}
