@@ -1847,6 +1847,11 @@ Bunlar unutulmadı; Faz 1'i sade tutmak için ertelendi:
   (gateway, player, websocket) token **üretebilir**. EdDSA/RS256 ile sadece player imzalar,
   diğerleri public key ile doğrular. Gerekirse JWKS endpoint'i. Mevcut
   `WithValidMethods([]string{"HS256"})` (algorithm confusion koruması) korunmalı.
+  **Ertelendi (2026-12-07):** EdDSA ve RS256 kuantum bilgisayarla kırılabilen imzalar;
+  şimdi geçilirse post-kuantum imza (ML-DSA) gelince ikinci kez geçmek gerekir. HS256
+  simetrik olduğu için bu konudan etkilenmiyor ve kalıyor. Geçiş, ML-DSA JWT
+  kütüphanesine gelince doğrudan ona yapılacak: bugün `golang-jwt` v5.4.0'da ML-DSA
+  yok, Go'nun `crypto/mldsa` paketi de projenin toolchain'inde (go1.26.11) yok.
 - **Secret'ları dosya olarak mount etmek (M8):** Şu an env değişkenleri `docker inspect`
   ve `docker compose config` çıktılarında, `/proc/1/environ`'da ve pod spec'inde düz metin.
   `_FILE` konvansiyonu (`POSTGRES_PASSWORD_FILE` gibi) ve tmpfs mount.

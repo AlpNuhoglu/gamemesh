@@ -19,7 +19,7 @@ metadata:
     # Ingress passing the namespace's admission policy), then production.
     cert-manager.io/cluster-issuer: letsencrypt-prod
     cert-manager.io/private-key-algorithm: ECDSA
-    cert-manager.io/private-key-size: "256"
+    cert-manager.io/private-key-size: "384"
     # In order: plain HTTP to HTTPS, the per-client limit, then / to the page.
     traefik.ingress.kubernetes.io/router.middlewares: monitoring-redirect-https@kubernetescrd,monitoring-status-ratelimit@kubernetescrd,monitoring-status-root@kubernetescrd
 spec:
