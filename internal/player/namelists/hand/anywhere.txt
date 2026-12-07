@@ -1,0 +1,140 @@
+# Refused anywhere in a name by a person's decision, one word a line, as a
+# name would carry it (a to z). Either the public lists do not have the word,
+# or they do and everyday words contain it, and those were read and found to
+# be the same word again ("fucked", "orospular").
+#
+# The first group is the list the player service had before the public lists.
+fuck
+shit
+bitch
+cunt
+nigger
+nigga
+faggot
+whore
+slut
+pussy
+penis
+vagina
+asshole
+dickhead
+hitler
+porn
+retard
+dildo
+wanker
+orospu
+siktir
+sikeyim
+sikerim
+sikik
+sikis
+yarrak
+dalyarak
+amcik
+aminako
+pezevenk
+gavat
+kahpe
+ibne
+gotveren
+serefsiz
+kaltak
+yavsak
+
+# In the public lists, but everyday words contain them; read on 2026-12-07,
+# those words are the same word again (a plural, a suffix, a compound).
+arsehole
+bastard
+blowjob
+bullshit
+darkie
+fellatio
+gangbang
+goddamn
+incest
+masturbate
+nympho
+orgasm
+paedophile
+pedophile
+sodomize
+stripclub
+threesome
+fahise
+pezeven    # the stem: pezevenk, pezevengi
+sictigim
+siktigim
+surtuk
+tasaklar
+vajina
+
+# Not in the public lists.
+cocksucker
+douchebag
+pedofil
+tecavuz
+
+# The strongest words of the languages nobody reviewed word by word. The
+# measuring alone leaves most of them "whole name only", because films are
+# full of them and so they count as everyday words.
+arschficker
+arschloch
+ficken
+fotze
+hurensohn
+scheisse
+schlampe
+schwanzlutscher
+schwuchtel
+wichsen
+wichser
+cabron
+chupapollas
+gilipollas
+hijoputa
+joder
+maricon
+mierda
+pendejo
+putamadre
+connard
+connasse
+encule
+pouffiasse
+putain
+salaud
+cazzo
+coglione
+culattone
+fanculo
+frocio
+mignotta
+minchia
+puttana
+sborra
+stronza
+stronzo
+buceta
+caralho
+filhodaputa
+fodase
+godverdomme
+hoerenloper
+klootzak
+kutwijf
+neuken
+gowno
+jebac
+kurwa
+pierdol    # the stem: pierdole, pierdolony
+pizda
+pojebany
+skurwysyn
+
+# Russian as it is typed in Latin letters in games. No public list has
+# these: the Russian lists are in Cyrillic, which a name cannot carry.
+blyat
+mudak
+nahuy
+pidaras

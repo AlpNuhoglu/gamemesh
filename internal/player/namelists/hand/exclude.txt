@@ -1,0 +1,78 @@
+# In a public list, but not refused: not a bad word, or far more often an
+# ordinary one. One word a line, with why.
+
+# English: ordinary words and phrases, or names.
+bareback      # riding without a saddle
+bigblack      # "big black": BigBlackDog
+biting
+cornhole      # a lawn game
+domination
+fingering     # of an instrument
+girlon        # "girl on": GirlOnFire
+gotten
+hardcore
+jellydonut
+lemonparty
+lolita        # a first name
+mrhands       # MrHandsome
+santorum      # a surname
+scissoring
+shota         # a first name
+shrimping
+snowballing
+sucks
+taintedlove   # a song
+tiedup
+twinkie       # a cake
+
+# Turkish: ordinary words (most are in the list for a phrase they are part
+# of), first names, and words that are about religion or origin, not abuse.
+abaza         # a people
+allah
+ami           # a first name
+amina         # a first name
+aminas
+amini         # a surname
+amna          # a first name
+ana           # mother; a first name
+anas          # a first name
+annesiz       # motherless
+attirdigim
+avrat         # wife
+bosalmak      # to empty
+cif
+cikar         # çıkar: profit, takes out
+cim           # grass
+diktim        # I planted
+dingil        # an axle
+dolu          # full
+donek
+duduk         # a whistle
+eben
+emi           # a first name
+feristah
+kasar         # a cheese
+kaypak        # slippery
+kayyum        # a trustee
+koyayim       # let me put
+koyum
+mal           # goods
+meme
+oglan         # boy
+rahminde      # in the womb
+revizyonist
+saksofon
+sie
+quim          # a first name
+sikkim        # a state of India
+sokuk         # a ripped seam
+topsun
+
+# The languages nobody reviewed: what the measuring let through and is an
+# ordinary word all the same.
+bumbum
+grasmaaien    # mowing the lawn
+mufti
+navescuola    # a training ship
+patacca
+ramoner       # to sweep a chimney

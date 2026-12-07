@@ -2,9 +2,10 @@ import { expect, test, type Page, type WebSocket } from "@playwright/test";
 import { freshName, leaveQueue, shot, stored, waitState, type Stored } from "./helpers";
 
 // The player sees their name and may change it (section 3.7), against the
-// real server: the name survives a reload as the same player, the next
-// match carries it, the match-end screen has no name line, and on a phone
-// the field takes a touch and the line fits.
+// real server: the name survives a reload as the same player, a name with a
+// bad word is refused where it was typed, the next match carries the name,
+// the match-end screen has no name line, and on a phone the field takes a
+// touch and the line fits.
 //
 // The server allows three renames an hour per account; a test here renames
 // once at most, each with a guest of its own.
@@ -84,6 +85,34 @@ test("a changed name is there after a reload, and the player is the same", async
   await expect(page.locator(".top .self")).toHaveText(name);
   await expect(page.locator(".screen .me-line")).toContainText(`Playing as ${name}`);
   expect(guests).toEqual([]);
+});
+
+test("a name with a bad word is refused in the field, and the player keeps their name", async ({ page }) => {
+  pages.push(page);
+  await page.goto("/play/");
+  const before = await stored(page);
+  const field = page.getByRole("textbox", { name: "Your name" });
+  const said = page.locator('.screen [role="alert"]');
+
+  // Three disguises of words on the public lists (Turkish, English, and a
+  // stretched letter). A refused name is not a rename: the hourly limit
+  // does not count it, so one guest can try all three.
+  for (const bad of ["Orospu99", "xXbl0wj0bXx", "kuuurwa"]) {
+    await typeName(page, bad);
+    await page.keyboard.press("Enter");
+    await expect(said).toHaveText("That name is not allowed. Try another one.");
+    await expect(field).toHaveValue(bad);
+    await page.keyboard.press("Escape");
+    await expect(field).toBeHidden();
+  }
+  expect((await stored(page)).username).toBe(before.username);
+  await expect(page.locator(".top .self")).toHaveText(before.username);
+
+  // An ordinary name that holds a listed word inside it ("anal") is taken.
+  const name = freshName("Kanal");
+  await typeName(page, name);
+  await page.keyboard.press("Enter");
+  await renamedTo(page, name, before);
 });
 
 test("in the match after a rename, snap carries the new name", async ({ page }) => {

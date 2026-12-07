@@ -332,7 +332,8 @@ kprod get nodes
 ### Cluster-level manifests
 
 Everything CI must not write lives in k3s's auto-deploy directory, which k3s
-applies on every start: Traefik's setting, cert-manager, the namespaces
+applies on every start: Traefik's settings (`traefik-config.yaml`, and
+`traefik-tls.yaml` for what it accepts in a TLS handshake), cert-manager, the namespaces
 (`gamemesh`, `monitoring`), their admission policies, Prometheus's identity
 and rights, CI's RBAC and the Let's Encrypt issuers. Removing a file there
 deletes what it created; the namespace files in particular must stay.
@@ -347,13 +348,13 @@ both issuers out there.
 ```bash
 # Admin machine, in the repo
 scp deployments/server/k3s/authentication-config.yaml deployments/k8s/namespace/{namespace,monitoring}.yaml \
-    deployments/k8s/cluster/{traefik-config,cert-manager,gamemesh-admission-policy,monitoring-admission-policy,prometheus-rbac,ci-deployer,letsencrypt-staging,letsencrypt-prod}.yaml \
+    deployments/k8s/cluster/{traefik-config,traefik-tls,cert-manager,gamemesh-admission-policy,monitoring-admission-policy,prometheus-rbac,ci-deployer,letsencrypt-staging,letsencrypt-prod}.yaml \
     gamemesh:/tmp/
 # Server, as alp
 M=/var/lib/rancher/k3s/server/manifests
 sudo install -D -m 600 /tmp/namespace.yaml $M/namespace-gamemesh.yaml
 sudo install -m 600 /tmp/monitoring.yaml $M/namespace-monitoring.yaml
-for f in traefik-config cert-manager gamemesh-admission-policy monitoring-admission-policy prometheus-rbac ci-deployer; do
+for f in traefik-config traefik-tls cert-manager gamemesh-admission-policy monitoring-admission-policy prometheus-rbac ci-deployer; do
   sudo install -m 600 /tmp/$f.yaml $M/$f.yaml
 done
 # The issuers once cert-manager runs (they need its CRDs); the repo holds a
@@ -362,6 +363,32 @@ for f in letsencrypt-staging letsencrypt-prod; do
   sed "s/ACME_EMAIL/ops@gamemesh.app/" /tmp/$f.yaml | sudo tee $M/$f.yaml >/dev/null
 done
 sudo chmod 600 $M/letsencrypt-*.yaml
+```
+
+`traefik-tls.yaml` limits the key exchange on both public names to
+X25519MLKEM768 or P-384 and TLS 1.2 to its AES-256 and ChaCha20 suites; the
+file's comment has the reasons and what was tried. k3s applies it within
+about 15 seconds of the copy and Traefik follows without a restart. Check it
+from outside, with OpenSSL 3.5 or newer (older ones do not know the hybrid):
+
+```bash
+H=api.gamemesh.app      # then status.gamemesh.app
+for g in X25519MLKEM768 P-384 X25519 P-256; do
+  printf '%-15s ' $g
+  openssl s_client -connect $H:443 -servername $H -tls1_3 -groups $g </dev/null 2>&1 |
+    grep -oE 'Negotiated TLS1.3 group: .*|Peer Temp Key: .*|alert handshake failure' | head -1
+done
+#   X25519MLKEM768 and P-384 (secp384r1) are named; X25519 and P-256: alert handshake failure
+openssl s_client -connect $H:443 -servername $H -tls1_2 -cipher ECDHE-ECDSA-AES128-GCM-SHA256 </dev/null 2>&1 |
+  grep -oE 'Cipher is .*|alert handshake failure' | head -1          # alert handshake failure
+```
+
+To take it back, remove the file **and** delete the object; k3s v1.35.9
+keeps an object whose file is gone (tried, across a restart too):
+
+```bash
+ssh -t gamemesh 'sudo rm /var/lib/rancher/k3s/server/manifests/traefik-tls.yaml'
+kprod -n kube-system delete tlsoption default
 ```
 
 ### CI access to the cluster
@@ -639,7 +666,7 @@ no anonymous user at all.
   is about 47 requests, then 5 every 10 s); beyond that, 429. Viewers cannot
   change the time range or run their own queries: a panel query runs the
   query stored in the dashboard, whatever the request says.
-- **TLS:** cert-manager and `letsencrypt-prod`, like the API (ECDSA P-256, 90
+- **TLS:** cert-manager and `letsencrypt-prod`, like the API (ECDSA P-384, 90
   days, renewed 30 days before it ends). It was tried with
   `letsencrypt-staging` first; on a new cluster without the public name, leave
   the issuer out ("Cluster-level manifests").
@@ -667,25 +694,32 @@ Once, before the first deploy that carries the CronJob:
    *Manage API tokens → Create API token*: permission **Object Read & Write**,
    applied to `gamemesh-backups` only. Keep the Access Key ID, the Secret Access
    Key and the S3 endpoint (`https://<account id>.r2.cloudflarestorage.com`).
-2. **The age key pair**, without installing anything on the admin's machine:
+2. **The age key pair**, without installing anything on the admin's machine.
+   `-pq` makes it a hybrid of X25519 and ML-KEM-768 (age 1.3 or newer; the
+   backup image has 1.3.2): a backup is a long-lived secret, and one copied
+   today stays closed to a quantum computer later.
    ```bash
-   docker run --rm alpine:3.24 sh -c 'apk add -q age && age-keygen'
+   docker run --rm alpine:3.24 sh -c 'apk add -q age && age-keygen -pq 2>/dev/null' |
+     tee /dev/tty | sed -n 's/^# public key: //p' > ~/gamemesh-age-recipient.txt
+   wc -c < ~/gamemesh-age-recipient.txt     # 1960
    ```
-   It prints a `Public key: age1...` line and an `AGE-SECRET-KEY-...` line.
-   The secret line goes into the password manager **and** an offline copy; it
-   is the only way to read a backup. Only the public key goes to the cluster.
-   Saved next to it, the public key line needs a leading `#`: age reads every
-   other line of a key file as a key.
+   It shows a `# public key: age1pq1...` line and an
+   `AGE-SECRET-KEY-PQ-1...` line. The secret line goes into the password
+   manager **and** an offline copy; it is the only way to read a backup. Only
+   the public key goes to the cluster, and it goes there from the file: at
+   1,959 characters it cannot be pasted at a `read` prompt, where a terminal
+   line ends at 1,024 and the prompt then waits for ever (tried on macOS).
+   The file holds nothing secret.
 3. **The Secret**, typed in without leaving the values in the shell history:
    ```bash
    read -r  "R2_ID?Access Key ID: ";        read -rs "R2_KEY?Secret Access Key: "; echo
-   read -r  "R2_EP?S3 endpoint: ";          read -r  "AGE_PUB?age public key: "
+   read -r  "R2_EP?S3 endpoint: "
    kprod -n gamemesh create secret generic gamemesh-backup \
      --from-literal=RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ID" \
      --from-literal=RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_KEY" \
      --from-literal=RCLONE_CONFIG_R2_ENDPOINT="$R2_EP" \
-     --from-literal=AGE_RECIPIENT="$AGE_PUB"
-   unset R2_ID R2_KEY R2_EP AGE_PUB
+     --from-literal=AGE_RECIPIENT="$(cat ~/gamemesh-age-recipient.txt)"
+   unset R2_ID R2_KEY R2_EP
    ```
    (`read "VAR?prompt"` is zsh; in bash, `read -p "prompt" VAR`.) The dead man's
    switch's URL is added afterwards as `PING_URL` ("The dead man's switch").
@@ -711,7 +745,7 @@ F="$HOME/Downloads/postgres_gamemesh-<time>.dump.age"
 read -rs "AGEKEY?age secret key: "; echo
 printf '%s\n' "$AGEKEY" | docker run --rm -i --mount type=bind,src="$F",dst=/b.age,readonly alpine:3.24 sh -c '
 apk add -q age postgresql16-client >/dev/null 2>&1
-grep -io "AGE-SECRET-KEY-1[0-9A-Z]*" > /tmp/key || { echo "no AGE-SECRET-KEY in the input"; exit 1; }
+grep -ioE "AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]*" > /tmp/key || { echo "no AGE-SECRET-KEY in the input"; exit 1; }
 age --decrypt -i /tmp/key /b.age | pg_restore --list | head -25'
 unset AGEKEY
 ```
@@ -762,20 +796,17 @@ Once, on top of the Postgres backup's setup:
    ```
    It changes only if the token is rotated; save it again then.
 3. **The Secret** for the pod, as for the CronJob's: the new R2 token's keys
-   and endpoint, and the same age **public** key (`age1...`). That one is not
-   on R2's token page; it is the key pair's public line, or, without showing
-   it, from the Postgres backup's Secret:
-   `kprod -n gamemesh get secret gamemesh-backup -o jsonpath='{.data.AGE_RECIPIENT}' | base64 -d | pbcopy`
-   (run in a second terminal while the prompt below waits).
+   and endpoint, and the same age **public** key (`age1...`), taken from the
+   Postgres backup's Secret:
    ```bash
    read -r  "R2_ID?Access Key ID: ";        read -rs "R2_KEY?Secret Access Key: "; echo
-   read -r  "R2_EP?S3 endpoint: ";          read -r  "AGE_PUB?age public key: "
+   read -r  "R2_EP?S3 endpoint: "
    kprod -n gamemesh create secret generic gamemesh-k3s-backup \
      --from-literal=RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ID" \
      --from-literal=RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_KEY" \
      --from-literal=RCLONE_CONFIG_R2_ENDPOINT="$R2_EP" \
-     --from-literal=AGE_RECIPIENT="$AGE_PUB"
-   unset R2_ID R2_KEY R2_EP AGE_PUB
+     --from-literal=AGE_RECIPIENT="$(kprod -n gamemesh get secret gamemesh-backup -o jsonpath='{.data.AGE_RECIPIENT}' | base64 -d)"
+   unset R2_ID R2_KEY R2_EP
    ```
 4. **The server:** sqlite3 from Ubuntu (main), the script and the units (the
    script reports a failure with `curl`, which Ubuntu Server already has):
@@ -818,7 +849,7 @@ F="$HOME/Downloads/k3s_k3s-<time>.db.gz.age"
 read -rs "AGEKEY?age secret key: "; echo
 printf '%s\n' "$AGEKEY" | docker run --rm -i --mount type=bind,src="$F",dst=/b.age,readonly alpine:3.24 sh -c '
 apk add -q age sqlite >/dev/null 2>&1
-grep -io "AGE-SECRET-KEY-1[0-9A-Z]*" > /tmp/key || { echo "no AGE-SECRET-KEY in the input"; exit 1; }
+grep -ioE "AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]*" > /tmp/key || { echo "no AGE-SECRET-KEY in the input"; exit 1; }
 age --decrypt -i /tmp/key /b.age | gunzip > /tmp/state.db
 sqlite3 /tmp/state.db "PRAGMA integrity_check; SELECT count(*) FROM kine WHERE name LIKE '"'"'/bootstrap/%'"'"';"'
 unset AGEKEY
@@ -958,7 +989,7 @@ node. Then, in place of steps 4 and 6:
    for f in k3s_k3s-<time>.db.gz.age postgres_gamemesh-<time>.dump.age; do
      printf '%s\n' "$AGEKEY" | docker run --rm -i --mount type=bind,src="$PWD/$f",dst=/b.age,readonly alpine:3.24 sh -c '
        apk add -q age >/dev/null 2>&1
-       grep -io "AGE-SECRET-KEY-1[0-9A-Z]*" > /tmp/key || { echo "no AGE-SECRET-KEY in the input" >&2; exit 1; }
+       grep -ioE "AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]*" > /tmp/key || { echo "no AGE-SECRET-KEY in the input" >&2; exit 1; }
        age --decrypt -i /tmp/key /b.age' | ssh gamemesh "umask 077; mkdir -p ~/restore && cat > ~/restore/${f%.age}" && echo "$f: ok"
    done
    unset AGEKEY
@@ -1264,6 +1295,22 @@ for k, v in sorted(json.load(sys.stdin)["data"].items()): print(k, len(base64.b6
   unset NEW
   kprod -n gamemesh rollout restart deploy/player deploy/outbox-relay
   ```
+
+- **The backups' age key** (`AGE_RECIPIENT` in `gamemesh-backup` and
+  `gamemesh-k3s-backup`). Make the new pair as in "Backups" (the public key
+  lands in `~/gamemesh-age-recipient.txt`), then give both Secrets the new
+  public key. Nothing restarts: each backup reads its Secret when it starts.
+  ```bash
+  NEW=$(cat ~/gamemesh-age-recipient.txt)
+  for s in gamemesh-backup gamemesh-k3s-backup; do
+    kprod -n gamemesh patch secret $s --type merge -p "{\"stringData\":{\"AGE_RECIPIENT\":\"$NEW\"}}"
+  done
+  unset NEW
+  ```
+  Then run both backups and open each with the **new** private key ("Backups":
+  "Run one now, and check it", twice). A backup made before the change opens
+  with the old private key only: keep that until the last of them is gone
+  from the bucket, 90 days for `postgres/` and 31 for `k3s/`.
 
 ### If a secret leaks
 
