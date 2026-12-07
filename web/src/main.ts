@@ -161,7 +161,7 @@ async function renewEarly(): Promise<void> {
  * rename is the last row of section 3.6's table: the name is stored, the
  * token renewed, and the WebSocket reopened with it, so the next match
  * shows the new name. The editor has already taken the player out of the
- * queue (or there was none: the match-end screen).
+ * queue.
  */
 async function rename(name: string): Promise<RenameResult> {
   renaming = true;
@@ -368,26 +368,17 @@ const names = new NameEditor(
 
 /** drawNames draws the name line from the editor's state. */
 function drawNames(): void {
-  const onScreen = screens.current === "end" || (screens.current === "looking" && game === null);
   screens.nameLine({
     name: identity.current()?.username ?? "",
-    editable: onScreen,
+    // Only while looking for a match, before one is found.
+    editable: screens.current === "looking" && game === null,
     phase: names.phase,
     draft: names.draft,
     error: names.error,
   });
-  screens.lockPlayAgain(names.open);
 }
 
-let wasOpen = false;
-names.onChange = () => {
-  drawNames();
-  // Back on the match-end screen, the keyboard is where it was: on "Play
-  // again". Not in this event, though: an Enter that just saved the name
-  // must not reach the button.
-  if (wasOpen && !names.open) window.setTimeout(() => screens.focusPlayAgain(), 0);
-  wasOpen = names.open;
-};
+names.onChange = () => drawNames();
 // Drawn in the same call as the tap that opened the editor, so that the
 // field's focus is inside the gesture (a phone's keyboard needs that).
 screens.names.onEdit = () => names.start();

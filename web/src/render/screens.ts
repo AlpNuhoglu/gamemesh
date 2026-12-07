@@ -7,9 +7,10 @@
 // strip. A screen that appears slides in once; called again every frame
 // with the same content, it changes nothing.
 //
-// The searching and match-end screens say whose name the player plays
-// under (section 3.7): "Playing as SwiftFox4821", with the control that
-// changes it (nameline.ts).
+// The searching screen says whose name the player plays under (section
+// 3.7): "Playing as SwiftFox4821", with the control that changes it
+// (nameline.ts). The match-end screen does not: the name is in the top
+// strip, and the result and "Play again" have the box to themselves.
 
 import type { Role } from "../net/protocol";
 import { NameLine, type NameLineView } from "./nameline";
@@ -73,24 +74,15 @@ export class Screens {
     this.showNames();
   }
 
-  /** nameLine draws the name line, on the screens that have it. */
+  /** nameLine draws the name line, on the screen that has it. */
   nameLine(v: NameLineView): void {
     this.names.render(v);
     this.hasName = v.name !== "";
     this.showNames();
   }
 
-  /** lockPlayAgain: while the name editor is open, "Play again" waits. */
-  lockPlayAgain(locked: boolean): void {
-    this.button.disabled = locked;
-  }
-
-  focusPlayAgain(): void {
-    if (this.current === "end" && !this.button.disabled) this.button.focus();
-  }
-
   private showNames(): void {
-    this.names.el.hidden = !(this.current === "looking" || this.current === "end") || !this.hasName;
+    this.names.el.hidden = this.current !== "looking" || !this.hasName;
   }
 
   /** setTitle writes title, followed by the role (coloured, with its mark) if any. */
