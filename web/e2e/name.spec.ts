@@ -118,8 +118,9 @@ test("the match-end screen has no name line: the name stays in the top strip", a
   pages.push(a, b);
   await Promise.all([a.goto("/play/"), b.goto("/play/")]);
   const me = await stored(a);
-  // While looking, the line is there: what is checked below is the end
-  // screen, not a line that never shows.
+  // While looking, the line is there to see: what is checked below is the
+  // end screen, not a line that never shows.
+  await expect(a.locator(".screen .name-line")).toBeVisible();
   await expect(a.locator(".screen .me-line")).toContainText(`Playing as ${me.username}`);
   await Promise.all([waitState(a, "COUNTDOWN_1", 30_000), waitState(b, "COUNTDOWN_1", 30_000)]);
   await b.close();
@@ -137,6 +138,7 @@ test("the match-end screen has no name line: the name stays in the top strip", a
   // Looking again, the line and its control are back.
   await a.getByRole("button", { name: "Play again" }).click();
   await expect(a.locator('.screen[data-screen="looking"]')).toBeVisible();
+  await expect(a.locator(".screen .name-line")).toBeVisible();
   await expect(a.locator(".screen .me-line")).toContainText(`Playing as ${me.username}`);
   await expect(a.getByRole("button", { name: "Change your name" })).toBeVisible();
 });
