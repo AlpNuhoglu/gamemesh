@@ -107,9 +107,13 @@ patches:
         value: api.gamemesh.app
   # TLS (C4): cert-manager sees the issuer annotation and the tls section and
   # keeps a Certificate for the host in the api-tls Secret, renewed before it
-  # expires. ECDSA P-256: a smaller certificate and handshake than the RSA
-  # 2048 default. Plain HTTP on these routes is redirected (redirect-https.yaml;
-  # Traefik names CRD middlewares <namespace>-<name>@kubernetescrd).
+  # expires. ECDSA P-384: a smaller certificate and handshake than the RSA
+  # 2048 default. It was P-256 until December 2026, when Let's Encrypt began
+  # recommending 384-bit ECDSA keys and Chrome asked servers to move off
+  # P-256. Changing the size makes cert-manager issue a new certificate with
+  # a new key at once; the old one is served until the new one arrives.
+  # Plain HTTP on these routes is redirected (redirect-https.yaml; Traefik
+  # names CRD middlewares <namespace>-<name>@kubernetescrd).
   - target:
       kind: Ingress
       name: gamemesh
@@ -121,7 +125,7 @@ patches:
         annotations:
           cert-manager.io/cluster-issuer: letsencrypt-prod
           cert-manager.io/private-key-algorithm: ECDSA
-          cert-manager.io/private-key-size: "256"
+          cert-manager.io/private-key-size: "384"
           traefik.ingress.kubernetes.io/router.middlewares: gamemesh-redirect-https@kubernetescrd
       spec:
         tls:
