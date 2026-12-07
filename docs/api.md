@@ -124,14 +124,18 @@ carries `email` is refused whole.
 
 - 3 to 16 ASCII letters and digits (`a–z`, `A–Z`, `0–9`). No Turkish
   letters, no spaces, no punctuation.
-- not on a small blocklist of Turkish and English profanity, in any letter
-  case, also when digits stand for letters (`sh1t`);
+- free of bad words: public lists of profanity in Turkish, English and seven
+  other European languages (`internal/player/namelists`), in any letter
+  case, also when digits stand for letters (`sh1t`) or a letter is
+  stretched (`fuuuck`). A word that ordinary names contain (`anal`, `sik`)
+  is refused only as the whole name;
 - not a name the game shows itself (`Bot`, `Player`, `you`) or one that looks
   official (`admin`, `moderator`, …), also with digits around it (`Bot1`);
 - not another player's name in any letter case.
 
-The blocklist is deliberately small and can be evaded; there is no
-moderation behind it.
+The lists can be evaded (a letter in between, a spelling nobody listed) and
+there is no moderation behind them. The answer does not say which word was
+found.
 
 | Status | When |
 |---|---|

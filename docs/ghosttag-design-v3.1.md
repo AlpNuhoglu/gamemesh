@@ -1254,7 +1254,7 @@ sonradan seçme hakkı verir.
 |---|---|
 | Karakterler | Yalnızca ASCII harf ve rakam (`a–z`, `A–Z`, `0–9`) |
 | Uzunluk | 3–16. Yalnızca oyuncunun **seçtiği** ada uygulanır; üretilen adlar 17 karaktere çıkabilir (`PatientUrchin1234`) ve geçerlidir |
-| Yasaklı kelimeler | Küçük bir Türkçe ve İngilizce liste, büyük-küçük harf ayırmadan. Açık kelimeler adın herhangi bir yerinde, kısa ve başka kelimelerin içinde geçebilenler yalnızca adın tamamı olarak aranır. Harf yerine yazılan rakamlar (`0 1 3 4 5 7`) harfe çevrilerek de bakılır |
+| Yasaklı kelimeler | Açık kaynaklı küfür listelerinden derlenmiş Türkçe, İngilizce ve yedi Avrupa dili (2026-12-07, aşağıda "Yasaklı kelime listeleri"), büyük-küçük harf ayırmadan. Gündelik kelimelerin içinde geçmeyenler adın herhangi bir yerinde, geçenler ve kısa olanlar yalnızca adın tamamı olarak aranır. Harf yerine yazılan rakamlar (`0 1 3 4 5 7`) harfe çevrilerek, uzatılan harfler (`fuuuck`) teke indirilerek de bakılır |
 | Ayrılmış adlar | `Bot` (botun maçta görünen adı), `Player` (tabloda adsız oyuncunun yer tutucusu), `you` (arenadaki etiket) ve yönetici izlenimi veren adlar (`admin`, `moderator`, `gamemesh` ve benzerleri) |
 | Tekillik | Büyük-küçük harf ayırmadan: `SwiftFox` varken `swiftfox` alınamaz. Kontrol uygulamada yapılır; veritabanı kısıtı büyük-küçük harfe duyarlı kalır (bölüm 11) |
 | Sıklık | Hesap başına saatte en fazla 3 değişiklik (`RENAME_PER_HOUR`); aşılırsa `429`. Pencere kayar: her değişiklik yapıldıktan bir saat sonra sayılmaz olur. Yalnızca gerçekleşen değişiklik sayılır; reddedilen deneme ve aynı adın yeniden gönderilmesi sayılmaz. Sayaç Redis'tedir; Redis'e ulaşılamazsa değişiklik yapılmaz (`503`) |
@@ -1273,6 +1273,31 @@ Kayıt da denetlenir, çünkü kayıt herkese açıktır ve e-posta doğrulamas�
 yoktur: kurallar yalnızca ad değiştirmeye konsaydı, isteyen tek istekle
 `Bot` ya da küfürlü bir adla kayıt olup tabloya girerdi. Var olan satırlara
 dokunulmaz; kurallar yazma anında uygulanır.
+
+**Yasaklı kelime listeleri (2026-12-07).** İlk liste elle yazılmış 61
+kelimeydi ve bilerek küçüktü. Oyun yayına girince küfürlü adların geçtiği
+görüldü; liste açık kaynaklı listelerle değiştirilmedi, onlarla büyütüldü:
+
+| Konu | Karar |
+|---|---|
+| Kaynak | LDNOOBW (Shutterstock, CC BY 4.0) ve `ooguz/turkce-kufur-karaliste` (CC BY-SA 4.0), belirli bir commit'e sabitlenmiş; eski 61 kelime ve hiçbir listede olmayanlar elle eklenir. Oyun sektörünün ortak, açık bir listesi bulunamadı |
+| Diller | Türkçe ve İngilizce kelime kelime okundu. Almanca, İspanyolca, Fransızca, İtalyanca, Portekizce, Felemenkçe ve Lehçe listelerinden yalnızca ölçümün kefil olduğu kelimeler alınır (aşağıda); en ağır kelimeleri elle eklenir. Latin harfli olmayan listeler ada yazılamadığı için alınmaz |
+| Katman | Her kelime dokuz dilin en sık 50.000'er gündelik kelimesine karşı ölçülür. Hiçbirinin içinde geçmeyen kelime adın her yerinde aranır; geçen (`anal`: `kanal`) ve dört harften kısa olan yalnızca adın tamamı olarak. Geçtiği kelimeler aynı kelimenin çekimiyse (`fucked`) bir insan onu elle üst katmana alır |
+| Uzatılan harf | Bir kelime, tekrarlanan harfler teke indirilerek de aranır; yalnızca bu, daha önce geçen gündelik bir kelimeyi reddettirmiyorsa (`boobs` teke inince `bobs` olur ve aranmaz) |
+| Okunmayan diller | Listeleri gerçek adlar ve sıradan kelimeler de taşır (`anita`, `regina`, `peter`, `pesce`). Onlardan yalnızca beş harf ve üstü, hiçbir gündelik kelimenin içinde geçmeyen ve kendisi de gündelik kelime olmayanlar alınır; gerisi dışarıda kalır |
+| Elle çıkarılanlar | Listede olup küfür olmayanlar (`allah`, `dolu`, `meme`, `saksofon`, `hardcore`), gerçek adlar (`amina`, `anas`, `lolita`) |
+| Mevcut hesaplar | Dokunulmaz; kural yalnızca yeni yazılan ada uygulanır |
+| Oyuncuya söylenen | Hangi kelimenin takıldığı söylenmez: "That name is not allowed. Try another one." |
+
+Listeler `internal/player/namelists` altındadır ve servise derleme anında
+gömülür; derlemede, testte ve çalışırken hiçbir şey indirilmez. Onları
+`scripts/namelists` üretir; elle verilen kararlar `hand/` altındaki dört
+dosyadadır ve liste dosyaları elle değiştirilmez. Türetilmiş listeler,
+kaynaklardan biri öyle istediği için CC BY-SA 4.0 lisanslıdır.
+
+Ölçüm bir tabandır, güvence değildir: dil başına 50.000 kelime bilir, kişi
+ve yer adlarını bilmez. Ölçümün kaçırdığı ve elle yakalanan kelimeler
+(`eksikleri`, `klasikte`, `zomerdag`) `hand/whole.txt` dosyasındadır.
 
 Ayrılmış adlar listesinde **deploy'un duman testi hesabının adı yoktur.**
 Servis deploy araçlarını bilmez (yukarıda, "Kuralın canlıda neye uyduğu
@@ -1522,9 +1547,13 @@ Deploy'un duman testi ve depodaki diğer araçlar kök adresi istemez
   bir arada tutan şey altın vektör dosyasıdır (bölüm 3.5); vektörlerin
   kapsamadığı bir girdide ayrışma, oyunda `clamp` olarak görünür.
 - **Ad denetimi atlatılabilir ve bir adı sıfırlayacak araç yoktur.**
-  Yasaklı kelime listesi küçüktür ve bilerek öyledir (bölüm 9, Not C):
-  araya harf koymak, kelimeyi bölmek, listede olmayan bir dil ya da yazım
-  kullanmak onu geçer. Uygunsuz bir ad tabloya girdiğinde onu elle
+  Yasaklı kelimeler açık listelerden gelir (bölüm 9, Not C) ve eskisinden
+  çok daha fazlasını durdurur, ama araya harf koymak, kelimeyi bölmek,
+  listede olmayan bir dil ya da yazım kullanmak onu yine geçer. Başka
+  kelimelerin içinde geçen kelimeler (`puta`, `anal`) yalnızca adın tamamı
+  olarak durdurulur: `xXputaXx` geçer. Tersine, birkaç masum ad reddedilir
+  (`Yamashita`, `Penisilin`, `Shiitake`, `Scunthorpe`): içlerindeki kelime
+  adın her yerinde aranır ve bedeli kabul edilmiştir. Uygunsuz bir ad tabloya girdiğinde onu elle
   değiştirecek ya da sıfırlayacak bir yönetim aracı yoktur; yapılabilecek
   tek şey hesabın silinmesidir, o da prod veritabanına elle dokunmak
   demektir. Denetim yalnızca yazma anında çalışır; kurallardan önce var olan
@@ -1758,7 +1787,7 @@ eder) ve istemci değişikliği sunucununkinden sonra girer.
 | Ad | Üretilir, isteyen değiştirir. Bölüm 14'teki "adı sunucu üretir, oyuncu giremez" kararı bu kadarıyla değişti | 9 Not C |
 | Misafirin değiştirebildiği | Yalnızca ad; e-posta misafire kapalı kalır. `POST /score` da | 9 Not C |
 | Ad kuralı | ASCII harf ve rakam, 3–16; yalnızca seçilen ada | 9 Not C |
-| Yasaklı kelimeler | Küçük bir Türkçe ve İngilizce liste; atlatılabileceği bilinerek | 9 Not C, 11 |
+| Yasaklı kelimeler | Açık listelerden derlenir, ölçümle iki katmana ayrılır (2026-12-07; ilk karar küçük bir elle yazılmış listeydi); atlatılabileceği bilinerek | 9 Not C, 11 |
 | Ayrılmış adlar | `Bot`, `Player`, `you` ve yönetici izlenimi verenler; duman testi hesabının adı koda yazılmaz | 9 Not C, 11 |
 | Tekillik | Büyük-küçük harf ayırmadan, uygulamada | 9 Not C, 11 |
 | Kuralların kapsamı | Ad değişikliğinde tamamı (misafir ve kayıtlı); kayıtta yasaklı kelimeler, ayrılmış adlar ve tekillik, uzunluk 3–32 kalır | 9 Not C |
