@@ -1,0 +1,126 @@
+# Refused only as the whole name by a person's decision, whatever the
+# measuring says: short, or part of ordinary words ("got", "Sussex",
+# "Peacock", "grape", "Nazim", "klasik").
+#
+# The first group is the list the player service had before the public lists.
+ass
+sex
+cum
+fag
+dick
+cock
+tits
+anal
+rape
+nazi
+kkk
+twat
+piss
+wank
+sik
+got
+pic
+amk
+amq
+yarak
+pust
+tasak
+anani
+
+# Was refused anywhere until 2026-12-07; "therapist" and "terapist" are
+# names someone may want.
+rapist
+
+# The measuring found no everyday word around these, but only because it
+# knows 50,000 words a language: "eksikleri", "klasikte", "eksiktiler",
+# "sıkıp", "sıkıyorum" and "saksofon" are ordinary Turkish.
+sakso
+sikip
+sikiyorum
+siklerde
+siklerden
+siklere
+sikleri
+siklerin
+sikte
+sikten
+siktiler
+
+# Russian in Latin letters, short or inside ordinary words ("escupidor");
+# see anywhere.txt.
+cyka
+pidor
+suka
+
+# Not in the public lists, and short or inside ordinary words ("parse",
+# "prickly").
+arse
+cuck
+pedo
+prick
+
+# The strong words of the languages nobody reviewed word by word that are
+# short or inside ordinary words ("computadora", "marsch"); their lists are
+# otherwise taken only where the measuring can vouch for a word.
+arsch
+fick
+hure
+kacke
+kanake
+muschi
+neger
+nutte
+wichse
+cabrao
+cona
+culo
+foda
+follar
+marica
+puta
+verga
+branleur
+cul
+enfoire
+gouine
+negre
+pede
+pute
+salope
+cazzata
+coglioni
+fica
+figa
+terrone
+troia
+flikker
+hoer
+kut
+lul
+schijt
+slet
+stront
+teef
+cipa
+dupa
+dziwka
+huj
+jebany
+kurwy
+kutas
+ruchac
+
+# A name the game makes spells it: "SwiftNewt0705" read with digits as
+# letters is "swiftnewtotos".
+totos
+
+# Strong words that everyday words of another language contain: "zomerdag"
+# and "slaapkamerdeur" (Dutch), "immerdar" (German), "zakochuje" (Polish).
+chuj
+merda
+merde
+
+# Turkish words that are ordinary ones elsewhere: "bacini" is Italian for
+# little kisses, "godos" Spanish and Portuguese for the Goths.
+bacini
+godos

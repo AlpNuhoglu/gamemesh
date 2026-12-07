@@ -11,10 +11,11 @@ import (
 // by hand. These rules are for what someone typed, on a rename and (the
 // allow-list part only) at registration.
 //
-// The word lists are small on purpose and easy to get around: a letter in
-// between, a different spelling, another language. They stop the plain cases
-// and nothing more, and there is no tool to reset a name that got through
-// (design document, section 11).
+// The bad words come from public lists (namelists.go). They stop far more
+// than the handful of words this file once had, and they are still easy to
+// get around: a letter in between, a spelling nobody listed, a language that
+// is not covered. There is no tool to reset a name that got through (design
+// document, section 11).
 
 var (
 	// ErrNameInvalid means a chosen name is not 3 to 16 ASCII letters and
@@ -31,36 +32,13 @@ const (
 	chosenNameMax = 16
 )
 
-// Words refused anywhere in a name: long or distinctive enough that they do
-// not turn up inside ordinary names. (They still do, now and then:
-// "Scunthorpe" and "Badminton" are refused. Accepted.)
+// Reserved names. Like the bad words they come in two kinds: refused
+// anywhere in a name, and refused only as the whole name because ordinary
+// names contain them ("Robot", "Model", "Devran").
 var (
-	blockedAnywhere = []string{
-		// English
-		"fuck", "shit", "bitch", "cunt", "nigger", "nigga", "faggot", "whore",
-		"slut", "pussy", "penis", "vagina", "asshole", "dickhead", "rapist",
-		"hitler", "porn", "retard", "dildo", "wanker",
-		// Turkish, as written without Turkish letters
-		"orospu", "siktir", "sikeyim", "sikerim", "sikik", "sikis", "yarrak",
-		"dalyarak", "amcik", "aminako", "pezevenk", "gavat", "kahpe", "ibne",
-		"gotveren", "serefsiz", "kaltak", "yavsak",
-	}
 	// reservedAnywhere make a name look like it speaks for the game.
 	reservedAnywhere = []string{
 		"admin", "moderator", "gamemesh", "ghosttag", "official", "yonetici",
-	}
-)
-
-// Words refused only as the whole name: short, or part of ordinary words
-// ("got", "Sussex", "Peacock", "grape", "Nazim", "klasik"), so looking for
-// them anywhere would refuse far more names than it should.
-var (
-	blockedWhole = []string{
-		// English
-		"ass", "sex", "cum", "fag", "dick", "cock", "tits", "anal", "rape",
-		"nazi", "kkk", "twat", "piss", "wank",
-		// Turkish
-		"sik", "got", "pic", "amk", "amq", "yarak", "pust", "tasak", "anani",
 	}
 	// reservedWhole are names the game itself shows: the bot's name in a
 	// match, the board's placeholder for a player without a name, the label
@@ -96,29 +74,48 @@ func checkChosenName(name string) error {
 // A name is read four ways, so that the plainest disguises are seen through:
 // as written, with digits read as the letters they stand in for ("sh1t",
 // "B0t"), and each of those with the digits around it dropped ("Bot1",
-// "Player42", "amk123"). A word of the "anywhere" lists is looked for in the
-// first two; a word of the "whole" lists is compared with all four.
+// "Player42", "amk123"). A word of an "anywhere" list is looked for in the
+// first two; a word of a "whole" list is compared with all four.
+//
+// A bad word is also looked for in each reading with repeated letters taken
+// as one ("fuuuck", "siiiktir"), where that is known to cost no ordinary
+// name (namelists.go). The reserved names are not: nobody stretches "admin".
 func checkNameAllowed(name string) error {
 	written := strings.ToLower(name)
 	lettered := lettersForDigits(written)
 	bare := strings.Trim(written, "0123456789")
 	bareLettered := lettersForDigits(bare)
 
-	for _, list := range [][]string{blockedAnywhere, reservedAnywhere} {
-		for _, word := range list {
-			if strings.Contains(written, word) || strings.Contains(lettered, word) {
+	for _, word := range reservedAnywhere {
+		if strings.Contains(written, word) || strings.Contains(lettered, word) {
+			return ErrNameNotAllowed
+		}
+	}
+	for _, reading := range [...]string{written, lettered, bare, bareLettered} {
+		for _, word := range reservedWhole {
+			if reading == word {
 				return ErrNameNotAllowed
 			}
 		}
+		if blockedWhole[reading] || blockedWholeSqueezed[squeeze(reading)] {
+			return ErrNameNotAllowed
+		}
 	}
-	for _, list := range [][]string{blockedWhole, reservedWhole} {
-		for _, word := range list {
-			if written == word || lettered == word || bare == word || bareLettered == word {
-				return ErrNameNotAllowed
-			}
+	for _, reading := range [...]string{written, lettered} {
+		if containsAny(reading, blockedAnywhere) || containsAny(squeeze(reading), blockedAnywhereSqueezed) {
+			return ErrNameNotAllowed
 		}
 	}
 	return nil
+}
+
+func containsAny(s string, words []string) bool {
+	for _, word := range words {
+		if strings.Contains(s, word) {
+			return true
+		}
+	}
+	return false
 }
 
 // digitLetters are the digits commonly written for a letter. 2, 6, 8 and 9
