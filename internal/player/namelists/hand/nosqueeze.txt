@@ -1,0 +1,3 @@
+# Looked for as written only, never with repeated letters taken as one,
+# because that would refuse a name the game itself makes or an ordinary one
+# the measuring does not know. One word a line, with why.

@@ -22,7 +22,7 @@ export const NAME_SHAPE = /^[A-Za-z0-9]{3,16}$/;
 /** What the player reads under the field. */
 export const SAY = {
   shape: "Use 3 to 16 letters and digits.",
-  invalid: "That name is not allowed.",
+  invalid: "That name is not allowed. Try another one.",
   taken: "That name is taken.",
   tooOften: "You changed your name too often. Try again in an hour.",
   failed: "Could not save the name. Try again.",

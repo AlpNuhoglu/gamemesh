@@ -100,7 +100,7 @@ describe("the sentences", () => {
   }
 
   const refusals: [RenameResult, string][] = [
-    ["invalid", "That name is not allowed."],
+    ["invalid", "That name is not allowed. Try another one."],
     ["taken", "That name is taken."],
     ["too-often", "You changed your name too often. Try again in an hour."],
     ["failed", "Could not save the name. Try again."],
