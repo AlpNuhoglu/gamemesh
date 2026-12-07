@@ -619,14 +619,18 @@ Akış: WebSocket açılır → `POST /queue` (`mode: ghosttag`) → `MatchFound
 **Oyuncu adını görür ve isterse değiştirir (2026-12-02).** Ad üst şeritte
 ve "eşleşme aranıyor" ekranında yazar; bot maçında da. Arenada karakterin
 altındaki etiket "you" olarak kalır: orada soru "hangisi benim"dir, "adım
-ne" değil. Adın yanındaki küçük düzenleme düğmesi yalnızca maç dışındaki
-ekranlarda vardır (eşleşme aranıyor, maç sonu).
+ne" değil. Adın yanındaki küçük düzenleme düğmesi yalnızca "eşleşme
+aranıyor" ekranında vardır.
 
-İstemcide (2026-12-06): üst şeritte ad yalnızca yazıdır. Arama ve maç sonu
-ekranlarının kutusunda "Playing as <ad>" satırı ve yanında düzenleme düğmesi
-durur; satır yerinde alana dönüşür, Enter kaydeder, Escape vazgeçer.
-Düzenleme açıkken oyun klavyeyi, fareyi ve dokunuşu bırakır, maç sonu
-ekranında "Play again" bekler.
+İstemcide (2026-12-06): üst şeritte ad yalnızca yazıdır. Arama ekranının
+kutusunda "Playing as <ad>" satırı ve yanında düzenleme düğmesi durur; satır
+yerinde alana dönüşür, Enter kaydeder, Escape vazgeçer. Düzenleme açıkken
+oyun klavyeyi, fareyi ve dokunuşu bırakır.
+
+Maç sonu ekranında ad satırı yoktur (2026-12-07). İlk sürümde orada da
+duruyordu; oynayınca her maçın sonunda "Play again"in üstünde çıkan satır
+kalabalık göründü ve kaldırıldı. Ad o ekranda yalnızca üst şeritte yazar;
+adını değiştirmek isteyen bunu arama ekranında yapar.
 
 - **Yolu uzatmaz.** Zorunlu alan, maç öncesi form ya da onay adımı yoktur.
   Hiçbir şeye dokunmayan oyuncu üretilen adla, bugünkü sürede oynar.
@@ -645,9 +649,9 @@ ekranında "Play again" bekler.
   katılır; bitmiş odaya katılım `JoinRejected` alır ve istemci bunu "oda
   gitti, yeniden ara" diye okur. İstemci bu yüzden `match_end` gelir gelmez
   odayı bırakır: maç sonu ekranında bağlantı hangi nedenle yenilenirse
-  yenilensin (kopma, sunucunun yeniden başlaması, ad değişikliği, erken
-  yenileme), oyuncu "Play again"e basmadan aramaya ya da maça girmez. Odadan
-  çıkıldığı için maç sonu ekranında ping de gönderilmez.
+  yenilensin (kopma, sunucunun yeniden başlaması, erken yenileme), oyuncu
+  "Play again"e basmadan aramaya ya da maça girmez. Odadan çıkıldığı için
+  maç sonu ekranında ping de gönderilmez.
 - **Reddedilen ad yerinde söylenir.** Kurala uymayan, alınmış ya da izin
   verilmeyen ad ve saatlik sınırın dolması, alanın altında tek cümleyle
   yazılır; oyuncu eski adıyla oynamaya devam eder. Kurallar bölüm 9,
