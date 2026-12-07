@@ -46,7 +46,14 @@ type motion struct {
 	// slack is distance the player was allowed and did not use, in
 	// [0, SlackMax] (section 1.2, step 3). It fills with time only.
 	slack float64
+	// turnSlack is turn the player was allowed and did not use, in radians,
+	// in [0, TurnSlackMax] (section 1.2, step 2). It fills with time only.
+	turnSlack float64
 }
+
+// turnCost is the distance a runner gives up per radian turned: the turn
+// penalty of one tick at the old per-step factor, as a price per radian.
+func turnCost(c *Config) float64 { return c.VRunner * c.Alpha * c.Tick.Seconds() / math.Pi }
 
 // errNonFinite rejects a position that is NaN or infinite. encoding/json
 // cannot produce one, but the bot calls the pipeline too and the pipeline is
@@ -107,6 +114,7 @@ func validateMove(c *Config, m motion, r role, raw vec, now time.Time, radius fl
 		if m.hasPrev {
 			m.ts = now
 			m.slack = math.Min(c.SlackMax, m.slack+base*dt)
+			m.turnSlack = math.Min(c.TurnSlackMax, m.turnSlack+c.OmegaMax*dt)
 		}
 		p, scaled := intoArena(m.pos, radius)
 		m.pos = p
@@ -118,22 +126,26 @@ func validateMove(c *Config, m motion, r role, raw vec, now time.Time, radius fl
 	// is recorded either way, for the next packet and the next half.
 	thetaRaw := math.Atan2(d.Y, d.X)
 	theta := thetaRaw
-	allowed := base
+	budget := base * dt
+	turnSlack := m.turnSlack
 	if r == roleRunner && m.hasPrev {
-		limit := c.OmegaMax * dt
+		// The turn this step's time allows, plus what earlier steps left
+		// unused; what this step leaves unused is kept, up to the cap.
+		earned := c.OmegaMax * dt
+		limit := earned + m.turnSlack
 		turn := math.Max(-limit, math.Min(limit, wrapPi(thetaRaw-m.theta)))
 		theta = wrapPi(m.theta + turn)
-		allowed = c.VRunner * (1 - c.Alpha*math.Abs(turn)/math.Pi)
+		turnSlack = math.Max(0, math.Min(c.TurnSlackMax, limit-math.Abs(turn)))
+		budget = math.Max(0, budget-turnCost(c)*math.Abs(turn))
 	}
 
 	// 3. Distance against the budget of this step plus the slack, then the
 	// shrinking arena. The slack is charged with the validated step, before
 	// any scaling onto the arena.
-	budget := allowed * dt
 	step := math.Min(dist, budget+m.slack)
 	slack := math.Max(0, math.Min(c.SlackMax, m.slack+budget-step))
 	p, _ := intoArena(m.pos.add(polar(step, theta)), radius)
-	return motion{pos: p, theta: theta, ts: now, hasPrev: true, slack: slack}, p.dist(raw) > clipEpsilon, nil
+	return motion{pos: p, theta: theta, ts: now, hasPrev: true, slack: slack, turnSlack: turnSlack}, p.dist(raw) > clipEpsilon, nil
 }
 
 // intoArena scales p onto the boundary circle if it lies outside it, and

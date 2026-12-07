@@ -37,6 +37,8 @@ beforeEach(() => {
   sock.onOpen = () => opens++;
 });
 
+/** pinging: the 2 s ping is running. */
+const pinging = () => [...timers.pending.values()].some((t) => t.every);
 const joins = (ws: FakeWS) => ws.sent.map((s) => JSON.parse(s)).filter((m) => m.action === "join");
 
 test("1008: renew, reconnect with the new token, rejoin the room, nothing shown", async () => {
@@ -92,6 +94,25 @@ test("a dropped connection reconnects quickly and rejoins", async () => {
   FakeWS.all[1]!.open();
   expect(joins(FakeWS.all[1]!)).toEqual([{ action: "join", room: "room-2" }]);
   expect(renewals).toBe(0);
+});
+
+test("a room that was left is not joined again on the next connection, and is not pinged", async () => {
+  sock.connect();
+  await settle();
+  FakeWS.all[0]!.open();
+  sock.join("room-2");
+  expect(pinging()).toBe(true);
+  sock.leave();
+  expect(FakeWS.all[0]!.sent.map((s) => JSON.parse(s).action)).toEqual(["join", "relay", "leave"]);
+  expect(pinging()).toBe(false);
+  FakeWS.all[0]!.serverClose(1006);
+  await settle();
+  timers.fireTimeouts();
+  await settle();
+  FakeWS.all[1]!.open();
+  expect(opens).toBe(2);
+  expect(FakeWS.all[1]!.sent).toEqual([]);
+  expect(pinging()).toBe(false);
 });
 
 test("a handshake that keeps failing renews the token and, later, tells the page", async () => {

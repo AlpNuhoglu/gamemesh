@@ -775,6 +775,90 @@ client when the `clamp` is sent: while a turn is being clipped that distance
 grows from packet to packet, and the client hears of it at most every
 400 ms. The median stays between 1.0 and 2.4 units in every case.
 
+### Why the corrections happen at all, simulated 2026-12-06
+
+The replay took the network out of a correction; the runner is still
+corrected twice a second. The same simulation, with the replay on, seven
+turn intervals of 120 seconds each, split the server's clips by cause:
+
+- **Angle.** The server measures the turn per packet, the client turns per
+  frame; a packet that carries three frames asks for more turn than its
+  40 ms allow. The large corrections come from here.
+- **Distance.** The server charged the turn penalty on the packet as a whole
+  and the client frame by frame, and the penalty grew with the length of the
+  step: 1.49 units per radian in a 40 ms packet, 0.62 in a 16.7 ms frame. So
+  the server allowed about 0.15 units less per turning packet than the
+  client used. The difference comes out of the slack, which never refills
+  for a player running at full speed; once it is gone every turning packet
+  is clipped. The small, constant corrections come from here.
+
+Two changes to the rule were tried: a turn allowance (unused turn is kept,
+up to 0.25 rad, the way unused distance is kept as slack) and a turn cost
+that is linear in the turn (1.49 units per radian, however the turn is cut
+into packets). Corrections a minute, and the pull p95 in units, lowest and
+highest of the seven turn intervals:
+
+| Round trip | | Replay (live) | + allowance | + linear cost | + both |
+|---|---|---|---|---|---|
+| none | a minute | 140 to 149 | 115 to 140 | 67 to 133 | 0 |
+| | p95 | 1.3 to 2.0 | 0.9 to 1.2 | 0.1 to 0.6 | |
+| 44 ms | a minute | 143 to 150 | 115 to 140 | 121 to 150 | 0 |
+| | p95 | 1.9 to 12.9 | 0.8 to 1.2 | 2.4 to 14.6 | |
+| 90 ms | a minute | 149 to 150 | 115 to 140 | 145 to 150 | 0 |
+| | p95 | 2.5 to 22.3 | 1.5 to 1.6 | 2.1 to 23.1 | |
+| 150 ms | a minute | 148 to 150 | 115 to 140 | 146 to 150 | 0 |
+| | p95 | 11.3 to 41.5 | 2.5 to 2.6 | 13.3 to 43.4 | |
+| 44 ms, 0–15 ms jitter | a minute | 133 to 141 | 81 to 114 | 127 to 138 | 0 |
+| 44 ms, 144 Hz page | a minute | 144 to 149 | 129 to 142 | 137 to 149 | 0 |
+| 44 ms, a 200 ms stall every 10 s | a minute | 143 to 150 | 138 to 140 | 130 to 150 | 22 |
+
+The allowance alone removes the large corrections and leaves their number;
+with both, the model has no clip left except around a stall, where the
+22 corrections a minute that remain are large (p95 23 to 27 units). A
+smaller allowance of 0.168 rad, one packet's worth of turn, does as well
+with the linear cost in every row here and leaves 3 to 8 corrections a
+minute under 0–40 ms of jitter, where 0.25 leaves none; on its own it stops
+being enough at 150 ms. This is the model that
+was three times too optimistic about the replay at 90 ms; the decision it
+led to is in the design document, section 18, and the browser measurement
+comes with the change.
+
+### After the turn allowance and the linear turn cost, measured 2026-12-06
+
+The rule changed as the simulation above suggested (design document,
+sections 1.2 and 18): the runner's turn has an allowance of 0.25 rad that
+fills with time, and every radian turned costs 1.49 units of distance
+however the turn is cut into packets. Measured with the bench of the
+repository (`npm run corrections`, below), the same build of the bench
+against the stack before and after the change; the runner's own character:
+
+| Network, each player | | Corrections a minute | Moved p50 | p95 | max | Backward packets |
+|---|---|---|---|---|---|---|
+| none | before | 122 | 0.33 | 2.22 | 3.79 | 0 |
+| | after | 0 | | | | 0 |
+| 44 ms | before | 132 | 1.21 | 4.43 | 15.53 | 0 |
+| | after | 0 | | | | 0 |
+| 44 ms, ± 5 ms each way | before | 131 | 1.16 | 4.44 | 7.00 | 0 |
+| | after | 0 | | | | 0 |
+| 90 ms | before | 137 | 2.21 | 7.34 | 26.39 | 2 |
+| | after | 0 | | | | 0 |
+
+- **The runner was not corrected once,** in any of the four settings, in two
+  full runs of the bench after the change. In each it ran about 13 770 units
+  in its 54 seconds, 255 a second: it was running and turning, with the
+  same keys as before.
+- **The hunter** was not corrected before or after. The gaps between the
+  opponent's packets did not change (p50 40 ms, p99 49 to 58 ms).
+- **The server's own counter is not zero.** Over the eight whole matches of
+  the two runs it clipped 56 of the 35 926 position packets it processed
+  (0.16 %). The bench counts the seconds 1 to 28 of each half; where in a
+  match those clips fall was not traced.
+- **The simulation said none, and this time the browser agrees.** It had
+  been three times too optimistic about the replay at 90 ms.
+
+Not measured: real players, a real distance, loss, the mouse and touch
+controls (the bench holds keys).
+
 ### In production, the same day
 
 The match that prompted this was played on 2026-12-05 between 12:07:32 and

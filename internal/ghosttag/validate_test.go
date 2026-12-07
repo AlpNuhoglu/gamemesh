@@ -89,8 +89,9 @@ func TestValidateRunnerSpeedFallsAsTheTurnSharpens(t *testing.T) {
 		require.True(t, clipped)
 		return next.pos.norm()
 	}
+	// Every radian turned costs 260·0.45·0.04/π units, whatever the step.
 	want := func(applied float64) float64 {
-		return 260*(1-0.45*applied/math.Pi)*0.25 + 25
+		return 260*0.25 - 260*0.45*0.04/math.Pi*applied + 25
 	}
 
 	s0, s1, s2, s3 := stepFor(0), stepFor(0.5), stepFor(1.0), stepFor(2.0)

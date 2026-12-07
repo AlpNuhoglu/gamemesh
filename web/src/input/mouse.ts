@@ -9,6 +9,7 @@ export class MouseInput {
   private x = 0;
   private y = 0;
   private inside = false;
+  private enabled = true;
   version = 0;
 
   constructor(target: HTMLElement) {
@@ -26,9 +27,15 @@ export class MouseInput {
     });
   }
 
+  /** setEnabled: false while a text field is open, like the other inputs. */
+  setEnabled(on: boolean): void {
+    if (on !== this.enabled) this.version++;
+    this.enabled = on;
+  }
+
   /** read: the input for a character drawn at (cx, cy) in client pixels. */
   read(cx: number, cy: number, fullPx: number): Input | null {
-    if (!this.inside) return null;
+    if (!this.enabled || !this.inside) return null;
     const u = unit(this.x - cx, this.y - cy);
     return { dx: u.dx, dy: u.dy, throttle: Math.min(1, u.len / fullPx) };
   }
