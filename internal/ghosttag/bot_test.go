@@ -194,7 +194,7 @@ func TestBotRunnerFleesAndAvoidsTheWall(t *testing.T) {
 // shortened (insideStep) and the bot stalls against the edge.
 func TestBotRunnerTurnsBeforeTheWall(t *testing.T) {
 	c := DefaultConfig()
-	assert.InDelta(t, 260/4.2+15, botTurnRadius(&c), 1e-9)
+	assert.InDelta(t, 260/4.2+18, botTurnRadius(&c), 1e-9)
 	b := botRunner{cfg: &c, rng: rand.New(rand.NewPCG(5, 5))}
 	see := func(time.Duration) vec { return vec{-300, 0} } // behind it, on the far side
 
@@ -206,11 +206,34 @@ func TestBotRunnerTurnsBeforeTheWall(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, clipped, "step %d: the pipeline corrected the bot", i)
 		turn := math.Abs(wrapPi(next.theta - self.theta))
-		full := c.VRunner * (1 - c.Alpha*turn/math.Pi) * c.Tick.Seconds()
+		full := c.VRunner*c.Tick.Seconds() - turnCost(&c)*turn
 		require.InDelta(t, full, next.pos.dist(self.pos), 1e-9, "step %d at %.1f from the centre: cut short", i, self.pos.norm())
 		self = next
 	}
 	assert.Greater(t, math.Abs(self.pos.Y), 100.0, "it went along the wall, not into it")
+}
+
+// TestBotRunnerPaysTheTurnCostOfItsOwnStep: on uneven ticks, with no slack
+// to hide behind, the bot runner's step while it turns is exactly what the
+// pipeline allows: it plans with the pipeline's turn cost. Planned with the
+// old factor on the speed, a 25 ms step came out longer than its budget.
+func TestBotRunnerPaysTheTurnCostOfItsOwnStep(t *testing.T) {
+	c := DefaultConfig()
+	b := botRunner{cfg: &c, rng: rand.New(rand.NewPCG(5, 5))}
+	see := func(time.Duration) vec { return vec{-300, 0} }
+
+	self := motion{pos: vec{300, 0}, theta: 0, ts: t0, hasPrev: true} // heading out, no slack
+	now, turned := t0, 0.0
+	for i := 1; i <= 80; i++ {
+		now = now.Add([]time.Duration{ms(25), ms(55)}[i%2])
+		next, clipped, err := validateMove(&c, self, roleRunner, b.next(self, now, 500, see), now, 500)
+		require.NoError(t, err)
+		require.False(t, clipped, "step %d: the pipeline corrected the bot", i)
+		require.InDelta(t, 0, next.slack, 1e-9, "step %d: the bot moved less than it may", i)
+		turned += math.Abs(wrapPi(next.theta - self.theta))
+		self = next
+	}
+	assert.Greater(t, turned, 1.0, "it turned, so the cost was paid")
 }
 
 // TestInsideStep: the last resort keeps a step inside the arena, and only

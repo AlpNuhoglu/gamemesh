@@ -1,5 +1,9 @@
-// The top strip (section 3.4): [role badge] [00:34] [● ○], and who the
-// opponent is. Plain DOM; text changes only when it differs.
+// The top strip (section 3.4): [role badge] [00:34] [● ○], the player's
+// own name and who the opponent is. Plain DOM; text changes only when it
+// differs.
+//
+// The name is plain text here, always, in a bot match too (section 3.7); it
+// is changed on the searching and match-end screens, not here.
 
 import type { Role } from "../net/protocol";
 
@@ -25,6 +29,8 @@ export interface HudState {
   /** half: the half being played (1 or 2); done: halves finished. */
   half: 1 | 2;
   done: number;
+  /** The player's own name. */
+  name: string;
   opponent: string;
   note: string;
   /** The last seconds of a half: the clock is marked. */
@@ -37,6 +43,7 @@ export class Hud {
   private readonly badgeText: HTMLSpanElement;
   private readonly clock: HTMLSpanElement;
   private readonly halves: HTMLSpanElement[];
+  private readonly me: HTMLSpanElement;
   private readonly vs: HTMLSpanElement;
   private readonly note: HTMLSpanElement;
 
@@ -47,9 +54,10 @@ export class Hud {
     this.clock = el("span", "clock", root);
     const h = el("span", "halves", root);
     this.halves = [el("span", "half", h), el("span", "half", h)];
+    this.me = el("span", "self", root);
     this.vs = el("span", "vs", root);
     this.note = el("span", "note", root);
-    this.update({ role: "", remainingMs: null, half: 1, done: 0, opponent: "", note: "", urgent: false });
+    this.update({ role: "", remainingMs: null, half: 1, done: 0, name: "", opponent: "", note: "", urgent: false });
   }
 
   update(s: HudState): void {
@@ -63,6 +71,7 @@ export class Hud {
       set(e, i + 1 <= Math.max(s.half, s.done) ? "●" : "○");
       setClass(e, i + 1 <= s.done ? "half done" : i + 1 === s.half ? "half current" : "half");
     });
+    set(this.me, s.name);
     set(this.vs, s.opponent === "" ? "" : `vs ${s.opponent}`);
     set(this.note, s.note);
   }

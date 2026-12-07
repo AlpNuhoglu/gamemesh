@@ -594,6 +594,398 @@ visual pass did not change the latency. Its frame callback takes 0.3 ms (p50)
 and 0.5 ms (p95) while playing. In the live view 720 of 767 frames were
 between 55 and 70 ms behind; the rest were, as before, not traced.
 
+## Corrections over a distance (Ghost Tag client), measured 2026-12-05
+
+Everything above is about how long a message takes. This section is about
+something the earlier measurements did not look at: what the player's own
+character does when the server corrects it, and how that depends on the
+network. It was measured after a match between a player in Türkiye and one
+in Italy felt laggy: the own character was pulled back now and then, and
+stuttered.
+
+Nothing in the game was changed for this measurement. The change that
+follows from it is decided in the Ghost Tag design document, section 17, and
+was made on 2026-12-06; its numbers are in
+["After the replay"](#after-the-replay-measured-2026-12-06) below.
+
+### The path, from one of the two players
+
+From the same laptop as the "Production" section, this time on Wi-Fi, to the
+production server, 2026-12-05 12:30–12:51 UTC (20 minutes). Three things ran
+side by side: a ping to the server and one to the home router, five a second
+each, and one keep-alive HTTPS connection asking the gateway's health
+endpoint every 200 ms. The last is the closest to the game's WebSocket: one
+long-lived TCP stream, on which a lost segment shows as a late answer.
+
+| What | Sent | Lost | p50 | p95 | p99 | max |
+|---|---|---|---|---|---|---|
+| Ping, server | 6 000 | 12 (0.20 %) | 45.7 ms | 46.8 ms | 49.3 ms | 231.9 ms |
+| Ping, home router | 6 000 | 10 (0.17 %) | 3.3 ms | 4.1 ms | 6.8 ms | 119.7 ms |
+| HTTPS request on one connection | 6 000 | 0 | 41.9 ms | 44.6 ms | 53.5 ms | 229.9 ms |
+
+- **The path is steady.** Ninety-nine of a hundred pings came back within
+  4 ms of the median.
+- **The hiccups are mostly the first hop.** 16 server pings were more than
+  20 ms slower than the median; for 11 of them the router ping with the same
+  sequence number took more than 20 ms or was lost.
+- **A late answer on the stream is about 180 ms late.** 31 of the 6 000
+  requests were answered more than 60 ms later than the median, one every
+  40 seconds or so, and the median of those was 223 ms. That is what a
+  retransmitted segment looks like; the segments themselves were not
+  captured.
+
+The other player's path was not measured.
+
+### The game over an emulated network
+
+Setup: the local stack and the built client, as in the browser measurement
+above; Chrome headless, two pages playing one match against each other, both
+drawing at 60 Hz. Each page reaches the gateway through its own TCP proxy
+(`socat` in a container), and the proxy's network interface is given a delay,
+jitter or loss with `tc netem`. "44 ms" below means 22 ms on each direction of
+each player's connection: a 44 ms round trip for each player, about the path
+measured above.
+
+Both pages hold arrow keys in a square: one direction for 600 ms, then a 90°
+turn. That is a player on the keyboard turning hard and often; it is not a
+recording of a real match. The pages record every WebSocket frame with their
+own clock, and the developer probe records what was drawn. Of each half the
+seconds 1 to 28 count, before the arena starts to shrink: 54 seconds per role
+and run.
+
+- **Corrections**: the `clamp` messages the page received.
+- **Pull**: how far a correction moved the character, the distance between
+  the position in the `clamp` and where the client was when it arrived (its
+  last packet, carried forward by that packet's velocity).
+- **Backward packets**: position packets that report a move against the
+  direction of the packet before (both moves over 2 units). A character that
+  runs and turns by right angles sends none.
+- **Gaps**: the time between two of the opponent's packets arriving; they are
+  sent 40 ms apart.
+
+The runner's own character:
+
+| Network, each player | Corrections | per minute | Pull p50 | Pull p95 | Backward packets |
+|---|---|---|---|---|---|
+| none (0 ms) | 109 | 121 | 0.9 | 3.4 | 0 |
+| 44 ms | 120 | 133 | 10.8 | 22.0 | 79 |
+| 44 ms, ± 5 ms jitter | 122 | 136 | 12.3 | 21.7 | 81 |
+| 44 ms, 0.5 % loss | 120 | 133 | 12.2 | 35.1 | 71 |
+| 44 ms, 2 % loss | 86 | 96 | 14.4 | 51.5 | 79 |
+| 90 ms | 108 | 120 | 46.9 | 67.9 | 127 |
+
+Pull is in arena units; the runner covers 260 units a second and is caught
+at 36.
+
+The hunter was not corrected once in any run. What the hunter's page saw of
+the runner:
+
+| Network, each player | Gap p50 | Gap p99 | Gap max | Gaps over 100 ms | Picture behind the sender, p50 |
+|---|---|---|---|---|---|
+| none (0 ms) | 40.1 ms | 47.7 ms | 67 ms | 0 | 61.5 ms |
+| 44 ms | 40.0 ms | 50.1 ms | 70 ms | 0 | 106.6 ms |
+| 44 ms, ± 5 ms jitter | 40.1 ms | 54.7 ms | 77 ms | 0 | 101.3 ms |
+| 44 ms, 0.5 % loss | 40.0 ms | 100.4 ms | 110 ms | 13 | 105.9 ms |
+| 44 ms, 2 % loss | 39.6 ms | 107.2 ms | 114 ms | 24 | 107.2 ms |
+| 90 ms | 40.0 ms | 50.8 ms | 69 ms | 0 | not usable |
+
+The percentiles are the mean of the two halves'. At 90 ms the matching of
+drawn positions to the sender's path gave 64.3 ms, less than the buffer and
+the path together allow (60 + 90); the method fails there, probably because
+the runner's path doubles back, and the figure is not used.
+
+### Reading it
+
+- **The corrections do not come from the network.** The runner is corrected
+  twice a second with no network at all, and the count hardly moves with
+  delay, jitter or loss. The client turns at exactly the server's turn limit,
+  frame by frame; the server measures the turn packet by packet, over the
+  spacing of the packets' arrival. A page at 60 Hz puts two or three frames
+  into a 40 ms packet, and a packet with three asks for more turn than 40 ms
+  allow: in a trace of one 90° turn (simulated, below), 0.175 to 0.31 rad
+  against a limit of 0.168. Once one packet is clipped the server's heading
+  is behind, and every packet until the turn ends is clipped too, by 0.09
+  units at first and 1.25 at the end. The hunter has no turn limit; a runner
+  that never turns is not clipped in the simulation.
+- **The size of a correction is the network.** On a `clamp` the client takes
+  the server's position. That position belongs to a packet sent one round
+  trip earlier, so the character loses what it ran since: 0.9 units with no
+  network, 10.8 at 44 ms (260 units a second over 44 ms is 11.4), 46.9 at
+  90 ms. After the jump the client's next packet reports a place behind the
+  one before it: 79 such packets in 54 seconds at 44 ms, none without a
+  network. The server, which has moved on meanwhile, reads a step backwards
+  as a turn and clips it again; in the simulation the share of clipped
+  packets rises from 54 % with no network to 89 % at 44 ms and 99 % at
+  90 ms. At 90 ms one correction is larger than the capture distance.
+- **Loss makes the opponent's picture jump.** With 0.5 % loss the hunter's
+  page waited more than 100 ms for the runner's next packet 13 times in 54
+  seconds, and drew the runner moving at more than twice its speed in 15
+  frames, against 1 frame without loss. Loss also makes the largest pulls
+  larger (p95 35 against 22).
+- **The picture of the opponent is older by the path.** 61.5 ms on one
+  machine, as measured before; 106.6 ms with 22 ms from each player to the
+  server.
+
+### The same thing in a simulation, and the candidate fixes
+
+To try changes without making them, the mechanism was rebuilt outside the
+browser: the client's own `Predictor` and `validateMove`
+(`web/src/game/predict.ts`) on a simulated clock, one millisecond at a time,
+with the server's side played by the same `validateMove` over the arrival
+spacing and a `clamp` at most every 400 ms. As the game is today it gives, at
+44 ms, 149 corrections a minute and a pull of 8.6 / 18.9 (p50 / p95), against
+133 and 10.8 / 22.0 in the browser; with no network 141 and 1.2 / 1.4 against
+121 and 0.9 / 3.4. It is a model of the mechanism, close enough to compare
+candidates; it is not a measurement of the game.
+
+Each candidate alone, 56 simulated seconds of the same key pattern. The
+number is the sum of all pulls per second: how many units a second the
+corrections move the character.
+
+| Candidate | 0 ms | 44 ms | 90 ms | 150 ms | 44 ms, 0–15 ms jitter | 44 ms, 0–40 ms jitter |
+|---|---|---|---|---|---|---|
+| As it is | 2.2 | 28.9 | 91.6 | 104.1 | 37.9 | 57.0 |
+| The `clamp` names its packet, the client replays what it did since | 2.2 | 4.7 | 4.4 | 26.9 | 5.0 | 9.1 |
+| The server keeps a turn allowance of 0.25 rad | 1.5 | 4.1 | 80.5 | 85.8 | 4.2 | 6.1 |
+| The client turns at 90 % of the limit | 1.6 | 2.6 | 40.5 | | 29.1 | 53.5 |
+| The server reports only clips over 2 units | 2.2 | 5.8 | 87.1 | | 7.6 | 38.7 |
+| Replay and turn allowance together | | 1.6 | 2.2 | 2.8 | 1.7 | 1.6 |
+
+Empty cells were not run. With the replay the pull per correction is
+1.7 / 3.5 units at 44 ms and 1.7 / 2.5 at 90 ms (p50 / p95) for this key
+pattern, and no packet goes backwards; at 150 ms the p95 is 29.1. The replay
+is the only single candidate that improves both 44 and 90 ms by much, and it
+leaves the rule of the game alone; it does not reduce the number of
+corrections. The replay has since been measured in a browser (below); the
+other candidates have not.
+
+**One key pattern is one phase.** A turn every 600 ms always meets the 40 ms
+send timer and the 400 ms limit on `clamp` messages in the same way. With
+the turn every 450, 587, 600, 613, 631, 709 or 900 ms instead (120 simulated
+seconds each), the pull p95 is:
+
+| Round trip | As it is | Replay | Replay and turn allowance |
+|---|---|---|---|
+| 44 ms | 12.9 to 21.5 | 1.9 to 12.9 | 0.8 to 1.2 |
+| 90 ms | 37.2 to 61.7 | 2.5 to 22.3 | 1.5 to 1.6 |
+
+The 600 ms pattern is the replay's best case at 90 ms. What the replay
+cannot take away is the distance by which the server really is behind the
+client when the `clamp` is sent: while a turn is being clipped that distance
+grows from packet to packet, and the client hears of it at most every
+400 ms. The median stays between 1.0 and 2.4 units in every case.
+
+### Why the corrections happen at all, simulated 2026-12-06
+
+The replay took the network out of a correction; the runner is still
+corrected twice a second. The same simulation, with the replay on, seven
+turn intervals of 120 seconds each, split the server's clips by cause:
+
+- **Angle.** The server measures the turn per packet, the client turns per
+  frame; a packet that carries three frames asks for more turn than its
+  40 ms allow. The large corrections come from here.
+- **Distance.** The server charged the turn penalty on the packet as a whole
+  and the client frame by frame, and the penalty grew with the length of the
+  step: 1.49 units per radian in a 40 ms packet, 0.62 in a 16.7 ms frame. So
+  the server allowed about 0.15 units less per turning packet than the
+  client used. The difference comes out of the slack, which never refills
+  for a player running at full speed; once it is gone every turning packet
+  is clipped. The small, constant corrections come from here.
+
+Two changes to the rule were tried: a turn allowance (unused turn is kept,
+up to 0.25 rad, the way unused distance is kept as slack) and a turn cost
+that is linear in the turn (1.49 units per radian, however the turn is cut
+into packets). Corrections a minute, and the pull p95 in units, lowest and
+highest of the seven turn intervals:
+
+| Round trip | | Replay (live) | + allowance | + linear cost | + both |
+|---|---|---|---|---|---|
+| none | a minute | 140 to 149 | 115 to 140 | 67 to 133 | 0 |
+| | p95 | 1.3 to 2.0 | 0.9 to 1.2 | 0.1 to 0.6 | |
+| 44 ms | a minute | 143 to 150 | 115 to 140 | 121 to 150 | 0 |
+| | p95 | 1.9 to 12.9 | 0.8 to 1.2 | 2.4 to 14.6 | |
+| 90 ms | a minute | 149 to 150 | 115 to 140 | 145 to 150 | 0 |
+| | p95 | 2.5 to 22.3 | 1.5 to 1.6 | 2.1 to 23.1 | |
+| 150 ms | a minute | 148 to 150 | 115 to 140 | 146 to 150 | 0 |
+| | p95 | 11.3 to 41.5 | 2.5 to 2.6 | 13.3 to 43.4 | |
+| 44 ms, 0–15 ms jitter | a minute | 133 to 141 | 81 to 114 | 127 to 138 | 0 |
+| 44 ms, 144 Hz page | a minute | 144 to 149 | 129 to 142 | 137 to 149 | 0 |
+| 44 ms, a 200 ms stall every 10 s | a minute | 143 to 150 | 138 to 140 | 130 to 150 | 22 |
+
+The allowance alone removes the large corrections and leaves their number;
+with both, the model has no clip left except around a stall, where the
+22 corrections a minute that remain are large (p95 23 to 27 units). A
+smaller allowance of 0.168 rad, one packet's worth of turn, does as well
+with the linear cost in every row here and leaves 3 to 8 corrections a
+minute under 0–40 ms of jitter, where 0.25 leaves none; on its own it stops
+being enough at 150 ms. This is the model that
+was three times too optimistic about the replay at 90 ms; the decision it
+led to is in the design document, section 18, and the browser measurement
+comes with the change.
+
+### After the turn allowance and the linear turn cost, measured 2026-12-06
+
+The rule changed as the simulation above suggested (design document,
+sections 1.2 and 18): the runner's turn has an allowance of 0.25 rad that
+fills with time, and every radian turned costs 1.49 units of distance
+however the turn is cut into packets. Measured with the bench of the
+repository (`npm run corrections`, below), the same build of the bench
+against the stack before and after the change; the runner's own character:
+
+| Network, each player | | Corrections a minute | Moved p50 | p95 | max | Backward packets |
+|---|---|---|---|---|---|---|
+| none | before | 122 | 0.33 | 2.22 | 3.79 | 0 |
+| | after | 0 | | | | 0 |
+| 44 ms | before | 132 | 1.21 | 4.43 | 15.53 | 0 |
+| | after | 0 | | | | 0 |
+| 44 ms, ± 5 ms each way | before | 131 | 1.16 | 4.44 | 7.00 | 0 |
+| | after | 0 | | | | 0 |
+| 90 ms | before | 137 | 2.21 | 7.34 | 26.39 | 2 |
+| | after | 0 | | | | 0 |
+
+- **The runner was not corrected once,** in any of the four settings, in two
+  full runs of the bench after the change. In each it ran about 13 770 units
+  in its 54 seconds, 255 a second: it was running and turning, with the
+  same keys as before.
+- **The hunter** was not corrected before or after. The gaps between the
+  opponent's packets did not change (p50 40 ms, p99 49 to 58 ms).
+- **The server's own counter is not zero.** Over the eight whole matches of
+  the two runs it clipped 56 of the 35 926 position packets it processed
+  (0.16 %). The bench counts the seconds 1 to 28 of each half; where in a
+  match those clips fall was not traced.
+- **The simulation said none, and this time the browser agrees.** It had
+  been three times too optimistic about the replay at 90 ms.
+
+Not measured: real players, a real distance, loss, the mouse and touch
+controls (the bench holds keys).
+
+### In production, the same day
+
+The match that prompted this was played on 2026-12-05 between 12:07:32 and
+12:10:32 UTC. Read afterwards from production's Prometheus, as the raw
+counters at the two ends of that window:
+
+| What | Count |
+|---|---|
+| Matches started | 3 |
+| Matches completed | 1 |
+| Forfeits | 2 |
+| Join timeouts | 1 |
+| Position packets the server processed | 1 014 |
+| of them clipped (`event="clamp"`) | 277 (27 %) |
+| Position packets dropped by the server | 0 |
+| Time inside the server, mean | 0.22 ms |
+
+A player sends 25 packets a second, so 1 014 packets are about 40 seconds
+of one player moving, for the whole window. 224 of the 277 clipped packets
+fall in the first minute, when one connection was open. Whether the forfeits were meant is not in the counters.
+The server dropped nothing and held a packet for a fifth of a millisecond:
+what the players felt was not the server's time.
+
+### After the replay, measured 2026-12-06
+
+The change: a `clamp` names the packet its position belongs to, and the
+client takes the steps it ran after that packet again on top of the server's
+position (design document, sections 3.1 and 17).
+
+The same rig, key pattern and window as above, one match per row. Two
+things differ from the tables above. Both builds carry a new series in the
+developer probe, one entry per `clamp` with the distance it moved the
+client's own state, so "moved" is read from the client and not reconstructed
+from packets. And "before" was played again, on the build before the change
+plus only that probe series, so that the two sides are read the same way.
+(The reconstruction above gave 10.8 / 22.0 units at 44 ms; the client's own
+record of the same build gives 12.9 / 21.8.)
+
+The runner's own character, in arena units:
+
+| Network, each player | | Corrections a minute | Moved p50 | p95 | max | Backward packets |
+|---|---|---|---|---|---|---|
+| none | before | 121 | 0.33 | 2.85 | 5.16 | 0 |
+| | after | 124 | 0.44 | 2.67 | 3.13 | 0 |
+| 44 ms | before | 132 | 12.86 | 21.78 | 35.34 | 89 |
+| | after | 134 | 1.07 | 3.77 | 18.13 | 0 |
+| 44 ms, ± 5 ms jitter | before | 137 | 12.91 | 26.67 | 56.04 | 76 |
+| | after | 131 | 1.56 | 4.91 | 19.73 | 1 |
+| 90 ms | before | 142 | 44.13 | 65.11 | 73.25 | 107 |
+| | after | 138 | 1.83 | 8.13 | 41.04 | 1 |
+
+Each row is 54 seconds of runner time, except "90 ms, before" with 38: the
+runner was caught 12 seconds into one half. The hunter was not corrected in
+any of the eight matches. After the change every `clamp` carried `seq`.
+
+- **The round trip is gone from the typical correction.** The median is
+  between 1 and 2 units at every delay, where it was 13 at 44 ms and 44 at
+  90 ms, and the character is no longer sent backwards.
+- **The check set beforehand was met at 44 ms and not at 90 ms.** It was a
+  p95 close to the level without a network (3.4 units in the earlier run,
+  2.9 in this one): 3.8 at 44 ms, 8.1 at 90 ms. The simulation's 2.5 at
+  90 ms was the best case of its one key pattern (above).
+- **What is left is the server's own lag.** Over each whole match, 2 of 206
+  corrections at 44 ms and 7 of 210 at 90 ms moved the runner more than 10
+  units; before, 183 of 196 and 129 of 137 did. For the 15 corrections over
+  8 units, the server's position after the named packet was 5.4 to 28.0
+  units away from the position the client had reported in that very packet,
+  while the runner's packets reached the server 22 to 53 ms apart. So these
+  are not the round trip: while a turn is being clipped the server falls
+  behind packet by packet, and the client hears of it at most every 400 ms.
+- **Larger than the capture distance** (36 units), over the whole match at
+  90 ms: 91 of 137 corrections before, 1 of 210 after.
+- **The number of corrections did not change,** and was not expected to.
+  With no network nothing changed.
+
+One match per row; loss was not played again; nothing here was measured
+over a real distance or with real players.
+
+### Repeating it
+
+The measurement is in the repository as `web/bench/corrections.spec.ts`.
+Against a local stack whose gateway serves the built client:
+
+```sh
+cd web && E2E_BASE_URL=http://127.0.0.1:8080 npm run corrections
+```
+
+It plays one match per network setting (none, 44 ms, 44 ms with ± 5 ms on
+each direction, 90 ms; `CORRECTIONS_NETS` chooses others), takes about seven
+minutes, prints one line per setting and writes
+`web/bench-out/corrections.json`. It stops if a page is not drawing at
+60 Hz.
+
+The network is not the one the tables above were made with. Those used
+`tc netem` on the interface of a proxy container; the bench in the
+repository delays the bytes itself, in a small TCP proxy inside the test
+process (`web/bench/delayproxy.ts`), so it needs neither Docker networking
+nor root. It delays and jitters; it does not lose, so the loss rows cannot
+be repeated with it. The page's own ping measured 48 ms through the 44 ms
+setting and 97 ms through the 90 ms one, with 4 ms when nothing is held.
+
+The same build through both, the runner's corrections (moved p50 / p95 /
+max, backward packets):
+
+| Network, each player | `tc netem` (the table above) | The bench's proxy |
+|---|---|---|
+| none | 0.44 / 2.67 / 3.13, 0 | 0.42 / 2.60 / 15.24, 0 |
+| 44 ms | 1.07 / 3.77 / 18.13, 0 | 1.21 / 4.01 / 7.95, 0 |
+| 44 ms, ± 5 ms each way | 1.56 / 4.91 / 19.73, 1 | 1.38 / 4.09 / 5.30, 0 |
+| 90 ms | 1.83 / 8.13 / 41.04, 1 | 2.09 / 12.09 / 29.99, 6 |
+
+The medians agree. The p95 and the maximum are a handful of corrections in
+a match of about 120 and move from match to match: a second match at 90 ms
+through the bench's proxy gave 1.86 / 7.90 / 43.88 with 2 backward packets.
+A difference of a few units in the p95 between two runs is not a result.
+
+### Limits of the measurement
+
+- The key pattern is hard on the turn limit by construction. It was not
+  compared with how real players move; the production window above is the
+  only figure from real play, and it is 40 seconds.
+- One run per row, of 54 seconds per role. The pull is reconstructed from
+  the packets around the correction, not read from the client's state.
+- The emulated network delays and drops packets evenly; a real path does
+  neither. The Italian player's path is unknown.
+- The `tc netem` scripts behind the loss rows are not in the repository.
+
 ## Not done
 
 - **Cross-replica relay.** The relay fans out from one replica's hub, so two

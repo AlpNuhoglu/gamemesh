@@ -18,13 +18,25 @@ export interface Prev {
   y: number;
   theta: number;
   slack: number;
+  /** Turn allowance left, in radians; none when absent. */
+  turnSlack?: number;
 }
 
 export interface MoveResult {
   pos: Vec;
   theta: number;
   slack: number;
+  turnSlack: number;
   clamped: boolean;
+}
+
+/**
+ * turnCost is the distance a runner gives up per radian turned (section
+ * 1.2, step 3). It is not a constant of its own: the server derives it from
+ * its tick, which snap.cfg carries as send_ms.
+ */
+export function turnCost(cfg: Cfg): number {
+  return (cfg.v_runner * cfg.alpha * (cfg.send_ms / 1000)) / Math.PI;
 }
 
 // How far a validated position may lie from the raw one and still count as
@@ -54,15 +66,19 @@ function intoArena(p: Vec, r: number): { p: Vec; scaled: boolean } {
 
 /**
  * validateMove: from prev, dtMs later, a player in role asks to be at raw in
- * an arena of radius r. Same shape as the golden vectors.
+ * an arena of radius r. Same shape as the golden vectors. turnSlackMax is
+ * the cap of the turn allowance: the server's tolerance, which the client's
+ * own prediction never uses (it is not in snap.cfg), so it is 0 unless a
+ * caller is following the server.
  */
-export function validateMove(cfg: Cfg, prev: Prev, raw: Vec, dtMs: number, role: Role, r: number): MoveResult {
+export function validateMove(cfg: Cfg, prev: Prev, raw: Vec, dtMs: number, role: Role, r: number, turnSlackMax = 0): MoveResult {
   const dx = raw.x - prev.x;
   const dy = raw.y - prev.y;
   const dist = Math.hypot(dx, dy);
+  const had = prev.turnSlack ?? 0;
   if (!Number.isFinite(dist)) {
     // The server refuses the packet; the client never produces one.
-    return { pos: { x: prev.x, y: prev.y }, theta: prev.theta, slack: prev.slack, clamped: false };
+    return { pos: { x: prev.x, y: prev.y }, theta: prev.theta, slack: prev.slack, turnSlack: had, clamped: false };
   }
 
   // 1. The time step: real elapsed time, capped at dt_max, never raised.
@@ -72,28 +88,31 @@ export function validateMove(cfg: Cfg, prev: Prev, raw: Vec, dtMs: number, role:
   if (dist === 0 || dist < cfg.move_eps) {
     // Standing still: no direction is derived, the unused budget is slack.
     const slack = Math.min(cfg.slack_max, prev.slack + base * dt);
+    const turnSlack = Math.min(turnSlackMax, had + cfg.omega_max * dt);
     const a = intoArena(prev, r);
-    return { pos: a.p, theta: prev.theta, slack, clamped: a.scaled };
+    return { pos: a.p, theta: prev.theta, slack, turnSlack, clamped: a.scaled };
   }
 
-  // 2. Direction; the runner's turn rate and turn penalty.
+  // 2. Direction. The runner may turn what this step's time allows plus
+  // what earlier steps left unused, and every radian costs distance.
   const thetaRaw = Math.atan2(dy, dx);
   let theta = thetaRaw;
-  let allowed = base;
+  let budget = base * dt;
+  let turnSlack = had;
   if (role === "RUNNER") {
-    const limit = cfg.omega_max * dt;
+    const limit = cfg.omega_max * dt + had;
     const turn = Math.max(-limit, Math.min(limit, wrapPi(thetaRaw - prev.theta)));
     theta = wrapPi(prev.theta + turn);
-    allowed = cfg.v_runner * (1 - (cfg.alpha * Math.abs(turn)) / Math.PI);
+    turnSlack = Math.max(0, Math.min(turnSlackMax, limit - Math.abs(turn)));
+    budget = Math.max(0, budget - turnCost(cfg) * Math.abs(turn));
   }
 
   // 3. Distance against this step's budget plus the slack, then the arena.
-  const budget = allowed * dt;
   const step = Math.min(dist, budget + prev.slack);
   const slack = Math.max(0, Math.min(cfg.slack_max, prev.slack + budget - step));
   const a = intoArena({ x: prev.x + step * Math.cos(theta), y: prev.y + step * Math.sin(theta) }, r);
   const off = Math.hypot(a.p.x - raw.x, a.p.y - raw.y);
-  return { pos: a.p, theta, slack, clamped: off > CLIP_EPSILON };
+  return { pos: a.p, theta, slack, turnSlack, clamped: off > CLIP_EPSILON };
 }
 
 /** Input is the common output of every control: a direction and a throttle. */
@@ -105,16 +124,27 @@ export interface Input {
   throttle: number;
 }
 
+/** Step is one step the predictor took, kept so that it can be taken again. */
+export interface Step {
+  input: Input;
+  dtMs: number;
+  role: Role;
+  /** The arena radius the step was taken in. */
+  r: number;
+}
+
 // How long a clamp correction is blended in, in milliseconds. A presentation
 // choice (how the correction looks), not a rule of the game: the state the
 // client predicts from is corrected at once, only the drawing glides.
 const CLAMP_BLEND_MS = 150;
 
 /**
- * Predictor moves the own character. It never reconciles: the only thing
- * that corrects it is a clamp from the server, and then smoothly. It predicts
- * every step with a slack of 0 (section 3.5): the slack budget is the
- * server's, for network jitter.
+ * Predictor moves the own character. The only thing that corrects it is a
+ * clamp from the server: the state goes to the server's position, the steps
+ * taken since that position are taken again from there (section 3.1), and
+ * the drawing glides. It predicts every step with no slack and no turn
+ * allowance (section 3.5): those budgets are the server's, for network
+ * jitter and for frames that do not divide evenly into packets.
  */
 export class Predictor {
   x = 0;
@@ -155,18 +185,24 @@ export class Predictor {
   }
 
   /**
-   * correct applies a clamp at now: the state jumps to the server's position
-   * (so the next packets are measured from where the server has us), the
-   * drawing blends from where it was.
+   * correct applies a clamp at now. The state goes to the server's position
+   * and then through since, the steps the client took after the packet that
+   * position belongs to: the server's position is a round trip old, and
+   * without them the character would lose what it ran in that time. With no
+   * steps the state is the server's position. The drawing blends from where
+   * it was to where the state ends up.
    */
-  correct(x: number, y: number, theta: number, now: number): void {
+  correct(x: number, y: number, theta: number, now: number, cfg?: Cfg, since: readonly Step[] = []): void {
     const drawn = this.drawn(now);
-    this.lastCorrection = Math.hypot(x - this.x, y - this.y);
+    const fromX = this.x;
+    const fromY = this.y;
     this.x = x;
     this.y = y;
     this.theta = theta;
-    this.offX = drawn.x - x;
-    this.offY = drawn.y - y;
+    if (cfg !== undefined) for (const s of since) this.step(cfg, s.input, s.dtMs, s.role, s.r);
+    this.lastCorrection = Math.hypot(this.x - fromX, this.y - fromY);
+    this.offX = drawn.x - this.x;
+    this.offY = drawn.y - this.y;
     this.blendFrom = now;
     this.clamps++;
   }
