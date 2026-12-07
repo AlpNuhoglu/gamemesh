@@ -30,6 +30,7 @@ func TestFold(t *testing.T) {
 		"ab",                                 // shorter than a name
 		"a$$",                                // one letter left
 		"сука",                               // Cyrillic: no Latin spelling
+		"pizдa",                              // one Cyrillic letter: not "piza"
 		"قحبة",                               // Arabic
 		"2g1c",                               // a digit that is not read as a letter
 		"abcdefghijklmnopqrstuvwxyzabcdefgh", // longer than a name
@@ -95,6 +96,9 @@ func TestWhatAPersonDecidedComesFirst(t *testing.T) {
 	lists, verdicts := classify(sources, everyday, h)
 	assert.Equal(t, []string{"fuck"}, lists.Anywhere)
 	assert.Equal(t, []string{"anal", "blowjob"}, lists.Whole)
+	// "fucked" holds "fuck" as written and is refused already: looking for
+	// "fuck" with repeats taken as one costs nothing more.
+	assert.Equal(t, []string{"fuck"}, lists.AnywhereSqueezed)
 	assert.Equal(t, "excluded", verdictOf(t, verdicts, "meme").Tier)
 	for _, w := range []string{"fuck", "blowjob", "meme"} {
 		assert.Equal(t, "by hand", verdictOf(t, verdicts, w).Why, w)
