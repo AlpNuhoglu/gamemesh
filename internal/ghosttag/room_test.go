@@ -578,6 +578,59 @@ func TestClampMessagesAreThrottled(t *testing.T) {
 	assert.Len(t, h.out.ofType("clamp"), 2)
 }
 
+// TestClampNamesItsPacket: a clamp carries the seq of the packet whose
+// validated position it reports, which is the packet that was clipped and
+// not the one accepted before it. The client replays what it did after that
+// packet on top of the position (section 3.1), so naming the wrong one
+// would move the player by a packet's worth on every correction.
+func TestClampNamesItsPacket(t *testing.T) {
+	h := twoPlayers(t)
+	start := h.started()
+	p := h.hunter()
+	spawn := p.mot.pos
+	// Two packets that stand still, then one that asks for too much. The
+	// seqs have gaps, as after packets lost to the rate limit.
+	for i, pk := range []posPacket{{seq: 3, raw: spawn}, {seq: 4, raw: spawn}, {seq: 9, raw: vec{400, 0}}} {
+		now := start.Add(time.Duration(i+1) * ms(40))
+		require.Empty(t, h.out.ofType("clamp"), "nothing was clipped before packet %d", pk.seq)
+		h.r.handlePos(now, p.id, pk, now)
+	}
+
+	clamps := h.out.ofType("clamp")
+	require.Len(t, clamps, 1)
+	assert.Equal(t, 9.0, clamps[0].body["seq"])
+	// The position is the one packet 9 left: a step of V·Δt plus the slack.
+	assert.InDelta(t, spawn.X+h.cfg.VHunter*0.04+h.cfg.SlackMax, p.mot.pos.X, 1e-9)
+	assert.Equal(t, `{"t":"clamp","seq":9,"x":-416,"y":0,"theta":0}`, clamps[0].raw)
+}
+
+// TestClampWithoutAPacket: the arena rule corrects a player who has stopped
+// sending, and that position came in no packet. Its clamp names the last
+// packet accepted from the player; for a player who never sent one it names
+// none, and the client then replays nothing.
+func TestClampWithoutAPacket(t *testing.T) {
+	h := twoPlayers(t)
+	start := h.started()
+	runner, hunter := h.runner(), h.hunter()
+	h.walk(start.Add(ms(40)), runner, vec{499, 0}, 60) // packets 1 to 60
+	require.InDelta(t, 499, runner.mot.pos.X, 1e-9)
+	before := len(h.out.ofType("clamp"))
+
+	// 40 s into the half the arena is smaller than where either stands: the
+	// runner at its edge, the hunter still on its spawn point.
+	late := start.Add(40 * time.Second)
+	h.r.tick(late)
+
+	told := map[string]sent{}
+	for _, c := range h.out.ofType("clamp")[before:] {
+		told[c.who] = c
+	}
+	require.Len(t, told, 2, "both were moved in")
+	assert.Equal(t, 60.0, told[runner.id].body["seq"])
+	assert.NotContains(t, told[hunter.id].body, "seq", "the hunter never sent a packet")
+	assert.InDelta(t, h.r.radius(late), -told[hunter.id].body["x"].(float64), 0.005)
+}
+
 // TestOutboundPosCarriesNoClientClaim: the broadcast pos goes to the others
 // only, with the server's identity of the sender, the server's time, the
 // validated position, no seq or cts, and the velocity hint bounded.

@@ -22,6 +22,8 @@ import { CanvasView, LAST_SECONDS_MS } from "./render/canvas";
 import { Hud } from "./render/hud";
 import { Screens } from "./render/screens";
 import { Board } from "./render/board";
+import { NameEditor } from "./render/nameeditor";
+import type { RenameResult } from "./net/identity";
 import { Cues } from "./render/cues";
 import { Overlay, push } from "./debug/overlay";
 
@@ -125,23 +127,75 @@ function refreshBoardSoon(): void {
   }, 500);
 }
 
-/** renewEarly is the first row of section 3.6: out of a match, close to expiry. */
-async function renewEarly(): Promise<void> {
+// A socket that should carry a new token but could not be reopened, being
+// in a match then: it is reopened at the next chance out of a match.
+let reopenDue = false;
+
+function reopenOutOfMatch(): void {
+  if (inMatch()) {
+    reopenDue = true;
+    return;
+  }
+  reopenDue = false;
+  socket.reopen();
+}
+
+/** renewNow is the first row of section 3.6: out of a match, close to expiry (or the name changed). */
+async function renewNow(): Promise<void> {
   try {
-    if (await identity.renewIfDue(Date.now(), inMatch())) socket.reopen();
+    if ((await identity.renewIfDue(Date.now(), inMatch())) || reopenDue) reopenOutOfMatch();
   } catch {
     // Tried again at the next check, or on a 401 or a 1008.
   }
 }
 
+// A rename renews and reopens by itself; the minute's check stays out of
+// its way rather than reopening the socket in the middle of it.
+let renaming = false;
+
+async function renewEarly(): Promise<void> {
+  if (!renaming) await renewNow();
+}
+
+/**
+ * rename is the last row of section 3.6's table: the name is stored, the
+ * token renewed, and the WebSocket reopened with it, so the next match
+ * shows the new name. The editor has already taken the player out of the
+ * queue.
+ */
+async function rename(name: string): Promise<RenameResult> {
+  renaming = true;
+  try {
+    const r = await identity.rename(name);
+    if (r === "ok" || r === "gone") reopenOutOfMatch();
+    // Saved, but the token still carries the old name: one more try now,
+    // before the search goes on; after that, the next chance out of a
+    // match (the stored identity remembers it across a reload).
+    if (r === "ok-stale") await renewNow();
+    if (r === "ok" || r === "ok-stale") void refreshBoard();
+    return r;
+  } finally {
+    renaming = false;
+  }
+}
+
 matchmaker.onMatch = (room) => {
+  // A match that came while the name was being edited starts; the editor
+  // closes and what was typed is dropped.
+  names.matchStarted();
   const me = identity.current();
   if (me === null) return;
   game = new Game(me.playerId, room);
   document.body.dataset["room"] = room;
 };
 
-socket.onOpen = () => matchmaker.onSocketOpen();
+// data-opens counts the connections that have opened (and rejoined their
+// room, if any): the browser tests wait on it rather than on time.
+let opens = 0;
+socket.onOpen = () => {
+  document.body.dataset["opens"] = String(++opens);
+  matchmaker.onSocketOpen();
+};
 socket.onTrouble = (t) => {
   trouble = t;
 };
@@ -172,11 +226,21 @@ function onGameEvent(g: Game, ev: GameEvent, before: string | null, now: number)
         matchmaker.start();
         return;
       }
+      // The match is over and so is the room: the socket joins its room
+      // again on every new connection, the server refuses a join of a
+      // finished room (JoinRejected), and the matchmaker reads a refusal as
+      // a room to give up on and looks again. Left now, a connection that
+      // drops on the end screen comes back without a search the player did
+      // not ask for.
+      socket.leave();
       showEnd(g);
       refreshBoardSoon();
       break;
     case "half_end":
       halfEnds(g, now);
+      break;
+    case "clamp":
+      if (overlay !== null) push(overlay.probe.corrected, { t: wall(), moved: g.pred.lastCorrection });
       break;
   }
 }
@@ -184,7 +248,7 @@ function onGameEvent(g: Game, ev: GameEvent, before: string | null, now: number)
 screens.onPlayAgain = () => {
   cues.clear();
   canvas.clearEffects();
-  socket.leave();
+  socket.leave(); // already left at match_end; harmless if so
   game = null;
   delete document.body.dataset["room"];
   screens.looking("");
@@ -290,6 +354,38 @@ const mouse = new MouseInput(document.documentElement);
 const keyboard = new KeyboardInput(window);
 const touch = new TouchInput(app, () => Math.min(64, canvasEl.clientWidth * 0.15));
 
+// ---- the name ----------------------------------------------------------
+
+const names = new NameEditor(
+  {
+    name: () => identity.current()?.username ?? "",
+    hold: () => matchmaker.hold(),
+    resume: () => matchmaker.resume(),
+    rename,
+  },
+  [keyboard, mouse, touch],
+);
+
+/** drawNames draws the name line from the editor's state. */
+function drawNames(): void {
+  screens.nameLine({
+    name: identity.current()?.username ?? "",
+    // Only while looking for a match, before one is found.
+    editable: screens.current === "looking" && game === null,
+    phase: names.phase,
+    draft: names.draft,
+    error: names.error,
+  });
+}
+
+names.onChange = () => drawNames();
+// Drawn in the same call as the tap that opened the editor, so that the
+// field's focus is inside the gesture (a phone's keyboard needs that).
+screens.names.onEdit = () => names.start();
+screens.names.onInput = (t) => names.type(t);
+screens.names.onSave = () => void names.save();
+screens.names.onCancel = () => names.cancel();
+
 function readInput(view: View | null): { input: Input; version: number } {
   const version = mouse.version + keyboard.version + touch.version;
   const k = keyboard.read() ?? touch.read();
@@ -360,11 +456,13 @@ function frame(now: number, dtMs: number): void {
     remainingMs,
     half: g?.room.half() ?? 1,
     done: g?.room.halves.length ?? 0,
+    name: identity.current()?.username ?? "",
     opponent: g?.room.opponent()?.name ?? "",
     note: trouble ? "reconnecting…" : "",
     urgent: lastSeconds,
   });
   updateScreens(g, now);
+  drawNames();
   cues.update(now);
 
   // The rates are averages over a second; everything else in the overlay

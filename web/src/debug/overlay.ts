@@ -5,7 +5,9 @@
 // (performance.timeOrigin + performance.now()) of an input being applied to
 // the own character, a pos packet being sent, and the opponent first being
 // drawn at a new place: the browser latency measurement (section 9, Note B)
-// is built on it. Nothing else may depend on it.
+// is built on it. It also records how far each clamp moved the own
+// character, for the measurement of corrections (docs/latency.md). Nothing
+// else may depend on it.
 
 export interface ProbeEntry {
   t: number;
@@ -17,6 +19,8 @@ export interface Probe {
   input: ProbeEntry[];
   sent: ProbeEntry[];
   drawn: (ProbeEntry & { live: boolean })[];
+  /** One entry per clamp: when, and how far it moved the state (units). */
+  corrected: { t: number; moved: number }[];
 }
 
 const PROBE_CAP = 5000;
@@ -41,7 +45,7 @@ export interface DebugStats {
 
 export class Overlay {
   private readonly pre: HTMLPreElement;
-  readonly probe: Probe = { input: [], sent: [], drawn: [] };
+  readonly probe: Probe = { input: [], sent: [], drawn: [], corrected: [] };
 
   constructor(root: HTMLElement) {
     this.pre = document.createElement("pre");

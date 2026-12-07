@@ -21,11 +21,21 @@ type Config struct {
 	// OmegaMax is the runner's top turn rate (ω_max); the hunter's is
 	// unbounded.
 	OmegaMax float64
-	// Alpha is the turn speed penalty (α): a runner turning by Δθ in one step
-	// may move at VRunner·(1 − Alpha·|Δθ|/π). It must lie strictly inside
-	// (0, 1): at 1 a half turn stops the runner, above 1 the speed goes
-	// negative.
+	// Alpha is the turn penalty (α). Every radian a runner turns costs
+	// VRunner·Alpha·Tick/π units of the distance it may cover (turnCost;
+	// section 1.2, step 3): what a turn of Δθ in one tick cost when the
+	// penalty was a factor on the speed, VRunner·(1 − Alpha·|Δθ|/π), and now
+	// the same however the turn is cut into packets. It must lie strictly
+	// inside (0, 1).
 	Alpha float64
+	// TurnSlackMax is the cap of the turn allowance, in radians: the turn
+	// budget a runner had and did not use, kept for a packet that carries
+	// more turn than its own time allows (frames do not divide evenly into
+	// packets, and the network bunches packets). It is to the turn limit
+	// what SlackMax is to the distance: it fills with time only, so over
+	// any T seconds a runner turns at most OmegaMax·T + TurnSlackMax,
+	// whatever the packet rate.
+	TurnSlackMax float64
 	// R0 is the arena radius until the shrink starts.
 	R0 float64
 	// RMin is the arena radius at the end of a half.
@@ -176,6 +186,7 @@ func DefaultConfig() Config {
 		VHunter:             225,
 		OmegaMax:            4.2,
 		Alpha:               0.45,
+		TurnSlackMax:        0.25,
 		R0:                  500,
 		RMin:                280,
 		DCapture:            36,
@@ -209,7 +220,7 @@ func DefaultConfig() Config {
 		SettleTimeout:  3 * time.Second,
 		BotReactionMin: 180 * time.Millisecond,
 		BotReactionMax: 260 * time.Millisecond,
-		BotTurnBuffer:  15,
+		BotTurnBuffer:  18,
 		// The owner's choice from the tuning simulation, with the spawn
 		// points above and BotLeadMax.
 		BotHunterReaction: 350 * time.Millisecond,
@@ -246,6 +257,7 @@ func (c Config) Validate() error {
 	check(c.RMin > 0 && c.RMin <= c.R0, "need 0 < RMin <= R0, got RMin %v, R0 %v", c.RMin, c.R0)
 	check(c.DCapture > 0, "DCapture must be > 0, got %v", c.DCapture)
 	check(c.SlackMax >= 0, "SlackMax must be >= 0, got %v", c.SlackMax)
+	check(c.TurnSlackMax >= 0, "TurnSlackMax must be >= 0, got %v", c.TurnSlackMax)
 	check(c.DtMax > 0, "DtMax must be > 0, got %v", c.DtMax)
 	check(c.DtInitial > 0 && c.DtInitial <= c.DtMax, "DtInitial must lie in (0, DtMax], got %v", c.DtInitial)
 	check(c.MoveEpsilon >= 0, "MoveEpsilon must be >= 0, got %v", c.MoveEpsilon)

@@ -124,7 +124,7 @@ func (b botRunner) next(self motion, now time.Time, radius float64, see sight) v
 		turn = math.Max(-limit, math.Min(limit, wrapPi(theta-self.theta)))
 		theta = wrapPi(self.theta + turn)
 	}
-	step := c.VRunner * (1 - c.Alpha*math.Abs(turn)/math.Pi) * dt
+	step := math.Max(0, c.VRunner*dt-turnCost(c)*math.Abs(turn))
 	return self.pos.add(polar(insideStep(self.pos, theta, step, radius), theta))
 }
 
