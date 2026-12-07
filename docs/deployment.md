@@ -332,7 +332,8 @@ kprod get nodes
 ### Cluster-level manifests
 
 Everything CI must not write lives in k3s's auto-deploy directory, which k3s
-applies on every start: Traefik's setting, cert-manager, the namespaces
+applies on every start: Traefik's settings (`traefik-config.yaml`, and
+`traefik-tls.yaml` for what it accepts in a TLS handshake), cert-manager, the namespaces
 (`gamemesh`, `monitoring`), their admission policies, Prometheus's identity
 and rights, CI's RBAC and the Let's Encrypt issuers. Removing a file there
 deletes what it created; the namespace files in particular must stay.
@@ -347,13 +348,13 @@ both issuers out there.
 ```bash
 # Admin machine, in the repo
 scp deployments/server/k3s/authentication-config.yaml deployments/k8s/namespace/{namespace,monitoring}.yaml \
-    deployments/k8s/cluster/{traefik-config,cert-manager,gamemesh-admission-policy,monitoring-admission-policy,prometheus-rbac,ci-deployer,letsencrypt-staging,letsencrypt-prod}.yaml \
+    deployments/k8s/cluster/{traefik-config,traefik-tls,cert-manager,gamemesh-admission-policy,monitoring-admission-policy,prometheus-rbac,ci-deployer,letsencrypt-staging,letsencrypt-prod}.yaml \
     gamemesh:/tmp/
 # Server, as alp
 M=/var/lib/rancher/k3s/server/manifests
 sudo install -D -m 600 /tmp/namespace.yaml $M/namespace-gamemesh.yaml
 sudo install -m 600 /tmp/monitoring.yaml $M/namespace-monitoring.yaml
-for f in traefik-config cert-manager gamemesh-admission-policy monitoring-admission-policy prometheus-rbac ci-deployer; do
+for f in traefik-config traefik-tls cert-manager gamemesh-admission-policy monitoring-admission-policy prometheus-rbac ci-deployer; do
   sudo install -m 600 /tmp/$f.yaml $M/$f.yaml
 done
 # The issuers once cert-manager runs (they need its CRDs); the repo holds a
@@ -362,6 +363,32 @@ for f in letsencrypt-staging letsencrypt-prod; do
   sed "s/ACME_EMAIL/ops@gamemesh.app/" /tmp/$f.yaml | sudo tee $M/$f.yaml >/dev/null
 done
 sudo chmod 600 $M/letsencrypt-*.yaml
+```
+
+`traefik-tls.yaml` limits the key exchange on both public names to
+X25519MLKEM768 or P-384 and TLS 1.2 to its AES-256 and ChaCha20 suites; the
+file's comment has the reasons and what was tried. k3s applies it within
+about 15 seconds of the copy and Traefik follows without a restart. Check it
+from outside, with OpenSSL 3.5 or newer (older ones do not know the hybrid):
+
+```bash
+H=api.gamemesh.app      # then status.gamemesh.app
+for g in X25519MLKEM768 P-384 X25519 P-256; do
+  printf '%-15s ' $g
+  openssl s_client -connect $H:443 -servername $H -tls1_3 -groups $g </dev/null 2>&1 |
+    grep -oE 'Negotiated TLS1.3 group: .*|Peer Temp Key: .*|alert handshake failure' | head -1
+done
+#   X25519MLKEM768 and P-384 (secp384r1) are named; X25519 and P-256: alert handshake failure
+openssl s_client -connect $H:443 -servername $H -tls1_2 -cipher ECDHE-ECDSA-AES128-GCM-SHA256 </dev/null 2>&1 |
+  grep -oE 'Cipher is .*|alert handshake failure' | head -1          # alert handshake failure
+```
+
+To take it back, remove the file **and** delete the object; k3s v1.35.9
+keeps an object whose file is gone (tried, across a restart too):
+
+```bash
+ssh -t gamemesh 'sudo rm /var/lib/rancher/k3s/server/manifests/traefik-tls.yaml'
+kprod -n kube-system delete tlsoption default
 ```
 
 ### CI access to the cluster
