@@ -30,7 +30,14 @@
 # Dependabot bumps the base's tag and digest; the major version stays 16 (a
 # new major needs a dump and restore, and pg_dump in the backup image has to
 # match it).
-FROM postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+#
+# The tag names the Alpine release. The plain 16.16-alpine tag follows the
+# newest Alpine: since 2026-12-10 it is a 3.25.0 build, with another musl
+# (1.2.6-r7; this digest has 1.2.6-r3), so a digest bump under that tag would
+# have changed the Alpine the data directory was made on without the pull
+# request saying so. With the release in the tag, a new digest is a 3.24
+# build, and a move to 3.25 is a tag change that can be read and decided.
+FROM postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
 RUN apk add --no-cache \
       'libxml2>=2.13.9-r5' \
       'busybox>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
