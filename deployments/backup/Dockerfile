@@ -17,6 +17,12 @@
 # CVE-2026-116304 was fixed in 16.16). A floor, not a pin, still builds when
 # Alpine moves on.
 #
+# The base stays on Alpine 3.24 for as long as the server is Postgres 16:
+# 3.25 has no postgresql16-client (17, 18 and 19 only), so this file did not
+# build on alpine:3.25.0 (#211). Dependabot is told to propose only 3.24's
+# patch releases here (.github/dependabot.yml). 3.24 gets security fixes
+# until 2028-06-01; a new Postgres major and a new Alpine are one change.
+#
 # The base image's own packages have floors for the same reason: 3.24.4 is
 # still the newest alpine:3.24 and ships busybox 1.37.0-r31 and OpenSSL
 # 3.5.9-r0, which the image scan fails on (CVE-2026-140044, CVE-2026-124709,
