@@ -54,7 +54,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: redis
-          image: redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+          image: redis:8.10.4-alpine@sha256:8685dec4bd1a1a8957f9dd07e9b61221c5b6fcf3d338e734838a71a1e522bb24
           # AOF: every write is appended and fsynced once a second, so a restart
           # loses at most about a second of writes instead of everything.
           # requirepass: without it any pod in the cluster read and changed
