@@ -209,19 +209,24 @@ vulnerabilities:
   # 2026-12-03, to 2026-12-17, the date of the entries for this image further
   # down: 12.4.16 is still the newest 12.4, and their reason still holds
   # (datasources.yaml provisions Prometheus only).
+  # Looked at again on 2026-12-12: 12.4.17 (2026-12-08; the newest 12.4,
+  # there is no 12.5) still reports both, and datasources.yaml still
+  # provisions Prometheus only. Renewed a third time, to 2026-12-31, with the
+  # entries for this image further down; accepted by the owner with the merge
+  # of that change.
   - id: CVE-2026-21728
     paths: ["usr/share/grafana/bin/grafana"]
     statement: >-
       Tempo's query code, compiled into Grafana for its Tempo data source.
       There is none (one provisioned data source, Prometheus; no one but the
       admin can add another).
-    expired_at: 2026-12-17
+    expired_at: 2026-12-31
   - id: CVE-2026-28377
     paths: ["usr/share/grafana/bin/grafana"]
     statement: >-
       Tempo's status config endpoint, compiled into Grafana for its Tempo data
       source. There is none, and Grafana serves no Tempo endpoint.
-    expired_at: 2026-12-17
+    expired_at: 2026-12-31
   # busybox and OpenSSL in the Alpine base of postgres:16.16-alpine,
   # redis:8.10.3-alpine and grafana/grafana:12.4.16 (their scans red since
   # the nightly run of 2026-12-01). The database has since moved to the image
@@ -236,6 +241,16 @@ vulnerabilities:
   # here are not covered: their scan does not read this file. Two weeks:
   # long enough for a rebuilt image to appear, short enough that the images
   # are looked at again.
+  # Looked at again on 2026-12-12. Redis has had 8.10.4 and 8.10.5: both are
+  # on Alpine 3.23.8 with busybox 1.37.0-r30 (fixed in r31 there), and
+  # neither reports the OpenSSL findings any more. Grafana 12.4.17 is on
+  # Alpine 3.24.4 with busybox 1.37.0-r31 and OpenSSL 3.5.9-r0, as 12.4.16
+  # was. No newer image of either has the packages (Docker Hub, 2026-12-12),
+  # so each statement's check was run again in redis:8.10.4-alpine and
+  # grafana/grafana:12.4.17 and is reported in it. Renewed once, to
+  # 2026-12-31; accepted by the owner with the merge of that change. If
+  # Redis's Alpine image still has the old busybox then, the next step is an
+  # image of our own with a floor, as for the database.
   - id: CVE-2026-140044
     purls:
       - "pkg:apk/alpine/busybox@1.37.0-r31"
@@ -249,8 +264,10 @@ vulnerabilities:
       busybox-extras-openrc package, which starts BusyBox httpd as root with
       / as its document root. None of the three images has that package,
       busybox-extras or openrc, /etc/init.d is empty in each, and their
-      busybox has no httpd applet (busybox --list).
-    expired_at: 2026-12-17
+      busybox has no httpd applet (busybox --list). The same on 2026-12-12 in
+      redis:8.10.4-alpine and grafana/grafana:12.4.17 (apk info -e for the
+      three packages, ls -A /etc/init.d, busybox --list).
+    expired_at: 2026-12-31
   - id: CVE-2026-124709
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0"
@@ -265,7 +282,11 @@ vulnerabilities:
       (nm -D --undefined-only; libssl exports seven, and postgres imports 31
       other SSL_ symbols). A symbol looked up at run time (dlsym) was not
       checked for. Grafana's own binary is Go and does not link OpenSSL.
-    expired_at: 2026-12-17
+      On 2026-12-12 only Grafana still has the finding (redis:8.10.4-alpine
+      does not). In grafana/grafana:12.4.17, linux/amd64 and linux/arm64,
+      three files link libssl.so.3 (ssl_client, libapk.so.3.0.0 and
+      libcurl.so.4.8.0) and none imports a QUIC symbol; libssl exports seven.
+    expired_at: 2026-12-31
   - id: CVE-2026-107494
     purls:
       - "pkg:apk/alpine/libcrypto3@3.5.9-r0"
@@ -275,11 +296,14 @@ vulnerabilities:
       queue RETIRE_CONNECTION_ID frames without limit. As for CVE-2026-124709
       above: no file in the three images that links libssl.so.3 imports a
       QUIC symbol, so none can open or accept a QUIC connection through it.
-    expired_at: 2026-12-17
+      The same on 2026-12-12 in grafana/grafana:12.4.17, the one image that
+      still has the finding.
+    expired_at: 2026-12-31
   # OpenFGA in Grafana 12.4.16 (same scan, same day). Fixed in OpenFGA
   # 1.23.0; no Grafana release carries it yet (12.4.16 is the newest 12.4,
   # checked 2026-12-03). Not in the Alpine packages but in Grafana's own
-  # binary, so scoped to that file.
+  # binary, so scoped to that file. 12.4.17 still has OpenFGA 1.18.3
+  # (2026-12-12); renewed with the entries above, to 2026-12-31.
   - id: CVE-2026-137181
     paths: ["usr/share/grafana/bin/grafana"]
     statement: >-
@@ -293,8 +317,10 @@ vulnerabilities:
       server and a no-op client in place of OpenFGA, so no Check is
       evaluated; the image's binary reports another commit than that tag,
       so source and binary were not matched. Invalid the day the toggle is
-      switched on.
-    expired_at: 2026-12-17
+      switched on. Repeated on 2026-12-12 with 12.4.17 and the same
+      grafana.ini: the same two results (the OpenFGA migrations run only
+      with the toggle), and the v12.4.17 source has the same no-op branches.
+    expired_at: 2026-12-31
 # Accepted misconfiguration findings, same rules: scoped to one file, with a
 # reason and an expiry.
 misconfigurations:
