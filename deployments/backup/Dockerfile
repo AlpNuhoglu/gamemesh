@@ -23,7 +23,7 @@
 # CVE-2026-107494; red since the nightly scan of 2026-12-01). busybox-binsh
 # follows busybox. Drop these four when the base image's digest moves to one
 # that already has the versions.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache 'postgresql16-client>=16.16' age rclone \
       'busybox>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
       'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
