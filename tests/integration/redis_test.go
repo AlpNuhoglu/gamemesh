@@ -23,7 +23,7 @@ func startRedis(t *testing.T) *goredis.Client {
 	t.Helper()
 	ctx := context.Background()
 
-	redisC, err := tcredis.Run(ctx, "redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3")
+	redisC, err := tcredis.Run(ctx, "redis:8.10.4-alpine@sha256:8685dec4bd1a1a8957f9dd07e9b61221c5b6fcf3d338e734838a71a1e522bb24")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = redisC.Terminate(context.Background()) })
 
