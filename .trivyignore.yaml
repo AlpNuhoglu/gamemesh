@@ -222,35 +222,6 @@ vulnerabilities:
       Tempo's status config endpoint, compiled into Grafana for its Tempo data
       source. There is none, and Grafana serves no Tempo endpoint.
     expired_at: 2026-12-17
-  # Prometheus 3.16.0 (phase 2, G4). The finding came along from 3.15.1: it
-  # is built with x/net 0.61.0, and the fix is in 0.62.0.
-  - id: CVE-2026-78661
-    paths: ["usr/bin/prometheus", "usr/bin/promtool"]
-    statement: >-
-      golang.org/x/net 0.61.0 (fixed in 0.62.0; GO-2026-6860), in x/net/html.
-      Neither binary contains the package: go tool nm finds no x/net/html
-      symbol in 3.16.0's prometheus or promtool (849 other x/net symbols, so
-      they are not stripped). govulncheck -mode=binary listed the module only
-      on 3.15.1 and was not run again on 3.16.0. Expires after the next minor
-      release, due about 2026-12-16.
-    expired_at: 2026-12-16
-  # CVE-2026-97054 in Prometheus (Go 1.27.3; fixed in 1.27.4). An HTTP/1
-  # server that limits a request body with MaxBytesReader can crash when the
-  # limit is exceeded. v3.16.0 is the newest release (checked 2026-11-29).
-  # Accepted by the owner on 2026-11-21 as a risk, not as unreachable. On
-  # 2026-11-29 Trivy's database rates it MEDIUM, below what CI scans for, so
-  # this entry matches nothing at the moment; the binary is unchanged.
-  - id: CVE-2026-97054
-    paths: ["usr/bin/prometheus", "usr/bin/promtool"]
-    statement: >-
-      ACCEPTED RISK. The affected code is linked into both binaries (go tool
-      nm: net/http.(*maxBytesReader).Read). The server is reachable only
-      from inside the cluster: its Service is ClusterIP and no Ingress routes
-      to it; people reach it by port-forward. Any pod in the cluster can,
-      since there is no NetworkPolicy. The effect is a crash of the process,
-      which Kubernetes restarts, with a gap in the scraped metrics. promtool
-      is a command-line tool and serves nothing.
-    expired_at: 2026-12-05
   # busybox and OpenSSL in the Alpine base of postgres:16.16-alpine,
   # redis:8.10.3-alpine and grafana/grafana:12.4.16 (their scans red since
   # the nightly run of 2026-12-01). The database has since moved to the image
