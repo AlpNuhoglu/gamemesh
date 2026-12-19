@@ -76,7 +76,7 @@ services:
 
   redis:
     restart: always
-    image: redis:8.10.4-alpine@sha256:8685dec4bd1a1a8957f9dd07e9b61221c5b6fcf3d338e734838a71a1e522bb24
+    image: redis:8.10.5-alpine@sha256:2a58d42216369bf49c5054fd0c6dd01586c1805f84af3ec93a3bcb88f8d119cd
     # The first argument must stay redis-server: the image's entrypoint only
     # drops root for that command.
     command: ["redis-server", "--requirepass", *redis-password]
@@ -99,7 +99,7 @@ services:
   # endpoint.
   nats:
     restart: always
-    image: nats:2.15.3-scratch@sha256:cf783105b65fd68ed9c40fdae8f624f97177c1fc1b705b4939eb25f27df22019
+    image: nats:2.15.4-scratch@sha256:0991889c3f87631b510ecdf0cd0a93cc119bd4107c07f992419a1bd9349c6f7f
     command: ["-js", "-sd", "/data", "-m", "8222"]
     ports:
       - "127.0.0.1:4222:4222" # client
