@@ -71,7 +71,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -ldflags="-s -w -X github.com/alpnuhoglu/gamemesh/pkg/config.version=$VERSION" \
       -o /out/service "./cmd/$SERVICE"
 
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # No RUN step: alpine:3.25.0 ships busybox 1.38.0-r9 and OpenSSL 3.5.10-r0,
 # which meet what the image scan asked of 3.24.4 (busybox 1.37.0-r32, OpenSSL
 # 3.5.10-r0), so the package floors this stage had are gone. When a fix is
