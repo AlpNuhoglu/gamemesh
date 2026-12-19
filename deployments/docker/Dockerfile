@@ -38,7 +38,7 @@ RUN go mod download
 # The client. The Vite build writes into internal/gateway/webui/embedded/app
 # (see web/vite.config.ts), and its type check reads one shared test vector
 # file from internal/ghosttag/testdata, so the paths are the repository's.
-FROM --platform=$BUILDPLATFORM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS web
+FROM --platform=$BUILDPLATFORM node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 AS web
 ARG SERVICE
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
