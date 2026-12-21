@@ -64,15 +64,14 @@ updates:
           - "*"
         update-types: [minor, patch]
 
-  # The two FROM lines: tag and digest move together. A golang bump must
-  # also match go.mod's toolchain line, which CI checks.
-  # The services' Dockerfile and the backup image's (phase 2, E2): both on
-  # Alpine, so they move to a new Alpine together. And the database image's
-  # (deployments/postgres), whose base is the official Postgres image.
+  # The FROM lines: tag and digest move together. A golang bump must also
+  # match go.mod's toolchain line, which CI checks.
+  # The services' Dockerfile, and the database image's (deployments/postgres),
+  # whose base is the official Postgres image. The backup image has the entry
+  # after this one: its Alpine does not move with the services'.
   - package-ecosystem: docker
     directories:
       - /deployments/docker
-      - /deployments/backup
       - /deployments/postgres
     schedule:
       interval: weekly
@@ -94,6 +93,25 @@ updates:
       # backup image's pg_dump has to match the server.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
+
+  # The backup image (deployments/backup, phase 2 E2). An entry of its own
+  # because its Alpine is tied to the database's major, not to the services'
+  # image: pg_dump has to be the server's major, 16, and Alpine 3.25 has no
+  # postgresql16-client (its index has 17, 18 and 19; 3.24's has 16). The
+  # proposal to move it to 3.25.0 could not build (#211).
+  - package-ecosystem: docker
+    directory: /deployments/backup
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+    ignore:
+      # Alpine stays on 3.24 until Postgres leaves 16; the two then move in
+      # one change, made by hand. Patch releases (3.24.5) still come. 3.24
+      # gets security fixes until 2028-06-01, and CI's image scan fails an
+      # end-of-life base, so this cannot be forgotten past that day.
+      - dependency-name: alpine
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   # The third-party images in the Kubernetes manifests (NATS, Redis, Postgres,
   # Prometheus, Grafana). Majors are their own decision: Redis 8, Postgres 17,
