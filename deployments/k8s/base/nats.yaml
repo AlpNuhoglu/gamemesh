@@ -64,7 +64,7 @@ spec:
           # nothing else. The Alpine one added a shell and OS packages the
           # server never uses, and their findings (OpenSSL, CVE-2026-124709)
           # had to be answered although nothing ran them.
-          image: nats:2.15.3-scratch@sha256:cf783105b65fd68ed9c40fdae8f624f97177c1fc1b705b4939eb25f27df22019
+          image: nats:2.15.4-scratch@sha256:0991889c3f87631b510ecdf0cd0a93cc119bd4107c07f992419a1bd9349c6f7f
           # Flags only, as in docker-compose: the image's default config file
           # (a sample cluster block with a placeholder password) is not loaded.
           args: ["-js", "-sd", "/data", "-m", "8222"]
