@@ -14,9 +14,9 @@
     "corrections": "playwright test -c playwright.corrections.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
-    "typescript": "7.0.2",
-    "vite": "8.4.2",
+    "@playwright/test": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
     "vitest": "5.1.2"
   }
 }
