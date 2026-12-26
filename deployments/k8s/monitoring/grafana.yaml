@@ -54,7 +54,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: grafana
-          image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
+          image: grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
           ports:
             - containerPort: 3000
           startupProbe:
@@ -111,7 +111,7 @@ spec:
         # Grafana's own image, for its shell and curl: no other image to pull,
         # scan or update.
         - name: publisher
-          image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
+          image: grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
           command: ["sh", "/scripts/publish.sh"]
           env:
             # The status page's URL (status.yaml); public by design.
