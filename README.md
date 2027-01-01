@@ -68,7 +68,7 @@ make ([design](docs/ghosttag-design-v3.1.md)).
 | **Self-healing releases** | A deliberately broken release was merged to test it: the rollout hit its deadline, the previous commit was redeployed with its own manifests, the old pod never restarted |
 | **No standing credentials in CI** | GitHub Actions reaches the cluster over Tailscale with short-lived OIDC tokens only — no kubeconfig, no service-account token, no VPN key stored anywhere |
 | **Durable, traced events** | NATS JetStream with a transactional outbox; one trace spans HTTP → Postgres → relay → NATS → WebSocket |
-| **Supply chain** | Every action pinned by SHA, every image by digest; Trivy, gitleaks and govulncheck gate every merge |
+| **Supply chain** | Every action pinned by SHA, every image by digest; Trivy, gitleaks and govulncheck gated every release |
 
 ## Architecture
 
@@ -275,11 +275,16 @@ pull request ──► lint · unit tests (-race) · integration (Testcontainers
                  · kubeconform · govulncheck ──► ci-ok (the one required check)
 
 push to main ──► the same ──► publish (GHCR, amd64 + arm64, by commit SHA)
-                          ──► deploy (environment: production; removed with the server)
+                          ──► deploy (environment: production, one at a time)
 ```
 
-The **deploy** job left `ci.yml` when the server was retired; its steps are still in
-[`.github/actions/deploy`](.github/actions/deploy) and `deploy.yml`. It:
+This is the pipeline as it ran in production. Since the server was retired,
+`ci.yml` stops at `ci-ok`: **publish** and **deploy** are gone, and the image
+scans report without blocking. The dependency, secret and manifest scans still
+block every merge.
+
+The **deploy** job, whose steps are still in
+[`.github/actions/deploy`](.github/actions/deploy):
 
 1. joins the tailnet as an ephemeral, ACL-restricted node and obtains GitHub
    OIDC tokens the Kubernetes API accepts only from this repository's `main`
