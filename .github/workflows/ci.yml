@@ -310,15 +310,17 @@ jobs:
       # updates. Such an image can scan clean exactly because nobody files
       # fixes for it any more: alpine:3.20 reports 0 HIGH/CRITICAL, and only
       # this setting turns it red.
+      # Report only since production was retired in January 2027; set both
+      # values below back to "1" before deploying again.
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
-          TRIVY_EXIT_ON_EOL: "1"
+          TRIVY_EXIT_ON_EOL: "0"
         with:
           scan-type: image
           image-ref: gamemesh/${{ matrix.service }}:${{ github.sha }}
           severity: HIGH,CRITICAL
-          exit-code: "1"
+          exit-code: "0"
           ignore-unfixed: true
           # The accepted findings are read for postgres only: its base is a
           # third-party image, and what was accepted for that image (gosu,
@@ -423,19 +425,21 @@ jobs:
         include: ${{ fromJSON(needs.third-party-images.outputs.list) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Same rules as the images built here (HIGH/CRITICAL with a fix, and
-      # an end-of-life base fails), with the accepted findings in
-      # .trivyignore.yaml: each scoped to a path or package, each expiring.
+      # Report only since production was retired in January 2027: no server
+      # runs these images, and most fixes wait for an upstream rebuild. Before
+      # deploying again, make this block: TRIVY_EXIT_ON_EOL and exit-code back
+      # to ${{ matrix.blocking && '1' || '0' }}. Accepted findings are in
+      # .trivyignore.yaml.
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
-          TRIVY_EXIT_ON_EOL: ${{ matrix.blocking && '1' || '0' }}
+          TRIVY_EXIT_ON_EOL: "0"
         with:
           scan-type: image
           image-ref: ${{ matrix.image }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: ${{ matrix.blocking && '1' || '0' }}
+          exit-code: "0"
           trivyignores: .trivyignore.yaml
 
   # Renders both overlays and checks them against the Kubernetes API schemas,
@@ -528,135 +532,3 @@ jobs:
             echo "::error::Not every job succeeded; failure, cancelled and skipped all count as not passed"
             exit 1
           fi
-
-  # Pushes every service's image to GHCR on a push to main, after every gate:
-  # the registry only holds images that passed all of them. Both platforms,
-  # so the VPS architecture (B1) stays open; arm64 costs little because the
-  # build stage cross-compiles and the final stage runs at most one package
-  # step emulated (the backup image's took 10 s on 2026-12-01). The amd64
-  # image is the one the docker job above built and scanned, with the same
-  # build args, so its compile step comes from that job's cache scope.
-  publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [ci-ok, services]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Job-level permissions replace the workflow's: contents: read is stated
-    # again, and packages: write exists in this job only.
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        service: ${{ fromJSON(needs.services.outputs.list) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push image
-        id: build
-        # Bounded as in the docker job, so a slow cache does not hold up the
-        # deploy (finding #105).
-        timeout-minutes: 6
-        continue-on-error: true
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          # backup and postgres have their own Dockerfile and build context;
-          # the services share one.
-          context: ${{ contains(fromJSON('["backup","postgres"]'), matrix.service) && format('deployments/{0}', matrix.service) || '.' }}
-          file: ${{ contains(fromJSON('["backup","postgres"]'), matrix.service) && format('deployments/{0}/Dockerfile', matrix.service) || 'deployments/docker/Dockerfile' }}
-          platforms: linux/amd64,linux/arm64
-          build-args: |
-            SERVICE=${{ matrix.service }}
-            VERSION=${{ github.sha }}
-          # The commit, never latest: one tag is one commit, and a rollback
-          # deploys the previous SHA. Registry names must be lowercase, hence
-          # the owner written out instead of github.repository_owner.
-          tags: ghcr.io/alpnuhoglu/gamemesh-${{ matrix.service }}:${{ github.sha }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-          push: true
-          # As in the docker job: a stalled cache export must not hold up the
-          # deploy (finding #95).
-          # go-modules first: its layer, not one of this scope's own.
-          cache-from: |
-            type=gha,scope=go-modules,timeout=3m
-            type=gha,scope=${{ matrix.service }},timeout=3m
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }},timeout=3m,ignore-error=true
-      # In a builder of its own, as in the docker job.
-      - name: Stop the first build
-        if: steps.build.outcome != 'success'
-        run: pkill -f 'buildx build' || true
-      - name: Set up a second builder
-        if: steps.build.outcome != 'success'
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build and push image without the cache
-        if: steps.build.outcome != 'success'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ contains(fromJSON('["backup","postgres"]'), matrix.service) && format('deployments/{0}', matrix.service) || '.' }}
-          file: ${{ contains(fromJSON('["backup","postgres"]'), matrix.service) && format('deployments/{0}/Dockerfile', matrix.service) || 'deployments/docker/Dockerfile' }}
-          platforms: linux/amd64,linux/arm64
-          build-args: |
-            SERVICE=${{ matrix.service }}
-            VERSION=${{ github.sha }}
-          tags: ghcr.io/alpnuhoglu/gamemesh-${{ matrix.service }}:${{ github.sha }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-          push: true
-
-  # Deploys this commit to production (plan D2): the images publish just
-  # pushed, through the prod overlay, the way docs/deployment.md describes the
-  # manual deploy. The cluster is reached over the tailnet with GitHub OIDC
-  # tokens only (.github/actions/prod-cluster); what this identity may do is
-  # decided in the cluster (ci-deployer Role, admission policy).
-  deploy:
-    runs-on: ubuntu-latest
-    # As deploy.yml. A deploy that fails late and is then rolled back runs
-    # the rollout wait and the smoke test twice; the WebSocket check alone
-    # can take five minutes against a server that accepts and never answers.
-    # At 20 the job could be cut off halfway through the rollback.
-    timeout-minutes: 30
-    # Every gate, through the one job that checks them all, and the
-    # published images the cluster will pull.
-    needs: [ci-ok, publish]
-    # A scheduled or manual run also has ref main; only a push deploys.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    environment: production
-    # One deploy at a time, and never cancelled halfway: a newer push waits
-    # for the running deploy instead of interrupting it.
-    concurrency:
-      group: deploy-prod
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      # OIDC tokens for Tailscale and the Kubernetes API.
-      id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Reach the production cluster
-        uses: ./.github/actions/prod-cluster
-        with:
-          ts-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          ts-audience: ${{ secrets.TS_AUDIENCE }}
-          host: ${{ vars.K8S_HOST }}
-          ca-data: ${{ vars.K8S_CA_DATA }}
-
-      # Checks the images exist, applies after a server-side dry run, waits
-      # for every workload and for https://api.gamemesh.app to serve this
-      # commit and answer a join on /ws (as the smoke account, SMOKE_PASSWORD); if
-      # any of that fails, redeploys the commit that ran before (with its own
-      # manifests) and fails the job. See deploy.sh.
-      - name: Deploy this commit
-        uses: ./.github/actions/deploy
-        with:
-          sha: ${{ github.sha }}
-          smoke-password: ${{ secrets.SMOKE_PASSWORD }}

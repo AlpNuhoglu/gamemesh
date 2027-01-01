@@ -2,12 +2,9 @@
 
 # GameMesh
 
-**A scalable multiplayer game backend in Go — running in production.**
+**A scalable multiplayer game backend in Go — run in production until January 2027.**
 
 [![CI](https://github.com/AlpNuhoglu/gamemesh/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AlpNuhoglu/gamemesh/actions/workflows/ci.yml)
-[![Live](https://img.shields.io/badge/live-api.gamemesh.app-2ea44f)](https://api.gamemesh.app/health)
-[![Status](https://img.shields.io/badge/status-status.gamemesh.app-2ea44f)](https://status.gamemesh.app)
-[![Play](https://img.shields.io/badge/play-Ghost%20Tag-ff8a3d)](https://api.gamemesh.app/play/)
 ![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/k3s-v1.35-326CE5?logo=kubernetes&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -20,21 +17,21 @@ OpenTelemetry, and deployed by GitHub Actions to a hardened Kubernetes cluster.
 
 </div>
 
-```console
-$ curl https://api.gamemesh.app/health
-{"status":"ok","version":"<the commit on main that is deployed>"}
-```
+> **The public deployment has been retired.** GameMesh ran on a single-node k3s
+> cluster until January 2027, when the server was shut down because nobody was
+> using it. What this README says about production, measurements included,
+> describes that deployment. Everything still [runs locally](#quick-start), and
+> the server can be rebuilt from [the runbook](docs/deployment.md).
 
-Every push to `main` is tested, scanned, built for amd64 and arm64, and
-deployed to that endpoint within about seven minutes — with zero failed
-requests during the rollout, and an automatic rollback if the new release does
-not come up.
+While it was live, every push to `main` was tested, scanned, built for amd64
+and arm64, and deployed within about seven minutes — with zero failed requests
+during the rollout, and an automatic rollback if the new release did not come
+up.
 
-A game runs on it: **[Ghost Tag](https://api.gamemesh.app/play/)**, a
-two-player chase in which the runner sees the hunter only as a trail two
-seconds old. Open the link and you are in a match, against another player or,
-after five seconds, the server's bot; there is nothing to install and no
-account to make ([design](docs/ghosttag-design-v3.1.md)).
+A game runs on it: **Ghost Tag**, a two-player chase in which the runner sees
+the hunter only as a trail two seconds old. You play another player or, after
+five seconds, the server's bot; there is nothing to install and no account to
+make ([design](docs/ghosttag-design-v3.1.md)).
 
 ---
 
@@ -63,15 +60,15 @@ account to make ([design](docs/ghosttag-design-v3.1.md)).
 
 | | |
 |---|---|
-| **Live in production** | Single-node k3s on a VPS, behind Traefik with a Let's Encrypt certificate managed by cert-manager: [`api.gamemesh.app`](https://api.gamemesh.app/health) |
-| **Public status page** | [`status.gamemesh.app`](https://status.gamemesh.app): request rate, p95/p99 latency, 5xx rate and open WebSocket connections, live from Prometheus; read-only, no login. Only the page's own paths reach Grafana, and an admission policy keeps it that way |
+| **Ran in production** | Single-node k3s on a VPS, behind Traefik with a Let's Encrypt certificate managed by cert-manager; retired in January 2027 |
+| **Public status page** | Request rate, p95/p99 latency, 5xx rate and open WebSocket connections, live from Prometheus; read-only, no login. Only the page's own paths reached Grafana, and an admission policy kept it that way ([screenshot](docs/images/status-page-under-load.png)) |
 | **Backups, restored for real** | Postgres and k3s's own state, encrypted for a key that is not on the server, sent off it every night to a bucket that keeps each object undeletable for 30 days. Restored into an empty VM following the runbook: **38 min** from disaster to a working login |
 | **Alerts from outside** | Probes of the API and the status page, a daily certificate check and a dead man's switch on the backups, all outside the server. Tested by breaking things: the gateway scaled to 0 alerted in **13 s**, a backup broken on purpose in under **10 s** |
 | **Continuous deployment** | Merge to live in **6 min 46 s** (measured); **3,494 / 3,494** public requests answered 200 during the rollout |
 | **Self-healing releases** | A deliberately broken release was merged to test it: the rollout hit its deadline, the previous commit was redeployed with its own manifests, the old pod never restarted |
 | **No standing credentials in CI** | GitHub Actions reaches the cluster over Tailscale with short-lived OIDC tokens only — no kubeconfig, no service-account token, no VPN key stored anywhere |
 | **Durable, traced events** | NATS JetStream with a transactional outbox; one trace spans HTTP → Postgres → relay → NATS → WebSocket |
-| **Supply chain** | Every action pinned by SHA, every image by digest; Trivy, gitleaks and govulncheck gate every merge |
+| **Supply chain** | Every action pinned by SHA, every image by digest; Trivy, gitleaks and govulncheck gated every release |
 
 ## Architecture
 
@@ -241,6 +238,8 @@ Full discussion: [docs/architecture.md](docs/architecture.md)
 
 ## Production
 
+The deployment as it ran until January 2027.
+
 ```mermaid
 flowchart LR
     U(("Players")) -->|"api.gamemesh.app<br/>DNSSEC, CAA: Let's Encrypt only"| FW
@@ -279,7 +278,13 @@ push to main ──► the same ──► publish (GHCR, amd64 + arm64, by commi
                           ──► deploy (environment: production, one at a time)
 ```
 
-The **deploy** job, also runnable by hand to roll back to any commit on `main`:
+This is the pipeline as it ran in production. Since the server was retired,
+`ci.yml` stops at `ci-ok`: **publish** and **deploy** are gone, and the image
+scans report without blocking. The dependency, secret and manifest scans still
+block every merge.
+
+The **deploy** job, whose steps are still in
+[`.github/actions/deploy`](.github/actions/deploy):
 
 1. joins the tailnet as an ephemeral, ACL-restricted node and obtains GitHub
    OIDC tokens the Kubernetes API accepts only from this repository's `main`
@@ -471,8 +476,8 @@ Details: [docs/presence.md](docs/presence.md)
 
 In production, Prometheus and Grafana run in their own namespace, never
 exposed; tracing (the Collector and Jaeger) runs in compose and locally only.
-Nine of Grafana's panels are public at
-[status.gamemesh.app](https://status.gamemesh.app). The first four, under a k6
+Nine of Grafana's panels were public on
+a status page. The first four, under a k6
 load from outside (30 requests/s and 20 WebSocket connections; the latency
 spike at the start is k6's 40 bcrypt-bound register and login calls, the
 load's own p95 is 2.5 ms server-side):
@@ -584,7 +589,7 @@ matchmaking and times 500 messages per pair on the monotonic clock.
 | | 50 | 0.29 ms | 0.43 ms | 0.59 ms | 0.32 ms |
 
 That third run as the server saw it, on the public
-[status page](https://status.gamemesh.app) (2026-11-14, 19:29:47–19:30:24 UTC,
+status page (2026-11-14, 19:29:47–19:30:24 UTC,
 one pair, 20 messages a second): 0.20 ms a message on average, nothing shed
 and nothing rejected. Each point covers the minute before it, so the lines run
 on past the end of the run.
